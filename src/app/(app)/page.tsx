@@ -4,13 +4,14 @@ import { it } from "date-fns/locale";
 import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
 import { eur, num, paymentsWhereFor, salesWhereFor, appointmentsWhereFor } from "@/lib/money";
+import { hideCashAppointments } from "@/lib/staff-visibility";
 
 export const dynamic = "force-dynamic";
 
 export default async function Dashboard() {
   const session = await requireSession();
   const now = new Date();
-  const [today, lastSales, absent, inProgress, monthPayments, msgQueue, birthdays] = await Promise.all([
+  const [todayAll, lastSales, absent, inProgress, monthPayments, msgQueue, birthdays] = await Promise.all([
     prisma.appointment.findMany({
       where: { startAt: { gte: startOfDay(now), lte: endOfDay(now) }, status: { notIn: ["ANNULLATO"] }, ...appointmentsWhereFor(session) },
       include: { client: true, operator: true, services: true },
@@ -41,6 +42,8 @@ export default async function Dashboard() {
       AND to_char("birthDate",'MM-DD') = to_char(now(),'MM-DD')`,
   ]);
 
+  // staff: via anche gli appuntamenti di oggi di chi ha pagato in contanti (anche se il passaggio non è collegato all'appuntamento)
+  const today = await hideCashAppointments(session, todayAll);
   const upcoming = today.filter((a) => a.startAt >= now).slice(0, 8);
 
   return (

@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
 import { contactsVisibleTo, eur, num, filterPayments, PAYMENT_LABEL, saleHiddenFor, appointmentsWhereFor } from "@/lib/money";
 import { waLink } from "@/lib/messaging/whatsapp";
+import { hideCashAppointments } from "@/lib/staff-visibility";
 import { addTechnicalNote, deleteClient, movePoints, moveCredit } from "@/lib/actions/clienti";
 
 export const dynamic = "force-dynamic";
@@ -63,6 +64,8 @@ export default async function SchedaCliente({
   const avg = sales.length ? visibleRevenue / sales.length : 0;
   const credit = c.creditMovements.reduce((a, m) => a + num(m.amount), 0);
   const suspended = c.sales.reduce((a, s) => a + num(s.suspended), 0);
+  // staff: spariscono anche gli appuntamenti nei giorni con un passaggio in contanti
+  c.appointments = await hideCashAppointments(session, c.appointments);
   const nextApp = c.appointments.find((a) => a.startAt > new Date() && a.status !== "ANNULLATO");
   const byMonth = new Map<string, typeof sales>();
   for (const s of sales) {

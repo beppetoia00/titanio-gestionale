@@ -46,9 +46,9 @@ export const saleHiddenFor = (session: Session | null, payments: { method: Payme
 export const salesWhereFor = (session: Session | null) =>
   session?.role === "ADMIN" ? {} : { payments: { none: { method: "CONTANTI" as PaymentMethod } } };
 
-/** Filtro Prisma per gli appuntamenti visibili al ruolo: per lo staff spariscono quelli chiusi in cassa con contanti. */
+/** Filtro Prisma per gli appuntamenti visibili al ruolo: per lo staff spariscono quelli con cassa chiusa (COMPLETATO) in contanti. */
 export const appointmentsWhereFor = (session: Session | null) =>
-  session?.role === "ADMIN" ? {} : { OR: [{ sale: null }, { sale: { payments: { none: { method: "CONTANTI" as PaymentMethod } } } }] };
+  session?.role === "ADMIN" ? {} : { OR: [{ sale: null }, { sale: { status: { not: "COMPLETATO" as const } } }, { sale: { payments: { none: { method: "CONTANTI" as PaymentMethod } } } }] };
 
 /** Filtra una lista di pagamenti secondo il ruolo. */
 export function filterPayments<T extends { method: PaymentMethod }>(session: Session | null, payments: T[]) {

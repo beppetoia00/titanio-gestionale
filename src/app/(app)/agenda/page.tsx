@@ -2,6 +2,7 @@ import { startOfDay, endOfDay, parseISO, isValid } from "date-fns";
 import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
 import { contactsVisibleTo, appointmentsWhereFor } from "@/lib/money";
+import { hideCashAppointments } from "@/lib/staff-visibility";
 import { AgendaBoard } from "@/components/agenda/AgendaBoard";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +18,7 @@ export default async function AgendaPage({
   const parsed = d ? parseISO(d) : new Date();
   const day = isValid(parsed) ? parsed : new Date();
 
-  const [salon, operators, services, appointments, preselected] = await Promise.all([
+  const [salon, operators, services, appointmentsAll, preselected] = await Promise.all([
     prisma.salon.findUnique({ where: { id: "default" } }),
     prisma.operator.findMany({ where: { active: true, showInAgenda: true }, orderBy: { sortOrder: "asc" } }),
     prisma.service.findMany({ where: { active: true }, include: { category: true }, orderBy: [{ category: { name: "asc" } }, { name: "asc" }] }),
@@ -30,6 +31,7 @@ export default async function AgendaPage({
   ]);
 
   // Clienti "nuovi": nessuna vendita né appuntamento prima di questa giornata → segno accanto al nome
+  const appointments = await hideCashAppointments(session, appointmentsAll);
   const clientIds = [...new Set(appointments.map((a) => a.clientId).filter((x): x is string => !!x))];
   const [conVendite, conAppuntamenti] = clientIds.length
     ? await Promise.all([

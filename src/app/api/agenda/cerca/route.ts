@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { appointmentsWhereFor } from "@/lib/money";
+import { hideCashAppointments } from "@/lib/staff-visibility";
 
 /** Ricerca appuntamenti per nome cliente (passati e futuri): usata dal "Cerca appuntamento" in agenda */
 export async function GET(req: Request) {
@@ -14,7 +15,7 @@ export async function GET(req: Request) {
     AND: parts.map((p) => ({ OR: [{ firstName: { contains: p, mode: "insensitive" as const } }, { lastName: { contains: p, mode: "insensitive" as const } }] })),
   };
   const now = new Date();
-  const [futuri, passati] = await Promise.all([
+  const [futuriAll, passatiAll] = await Promise.all([
     prisma.appointment.findMany({
       where: { startAt: { gte: now }, status: { not: "ANNULLATO" }, OR: [{ client: clientMatch }, { clientName: { contains: q, mode: "insensitive" } }], AND: [appointmentsWhereFor(session)] },
       include: { client: { select: { firstName: true, lastName: true, blacklist: true } }, operator: { select: { name: true } }, services: { select: { name: true } } },
@@ -28,6 +29,7 @@ export async function GET(req: Request) {
       take: 10,
     }),
   ]);
+  const [futuri, passati] = await Promise.all([hideCashAppointments(session, futuriAll), hideCashAppointments(session, passatiAll)]);
   const map = (a: (typeof futuri)[number]) => ({
     id: a.id,
     startAt: a.startAt.toISOString(),

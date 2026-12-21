@@ -12,6 +12,7 @@ export default async function ImpostazioniLayout({ children }: { children: React
     { href: "/impostazioni/abbonamenti", label: "Abbonamenti e voucher" },
     { href: "/impostazioni/spese", label: "Voci di spesa" },
     { href: "/impostazioni/integrazioni", label: "Integrazioni" },
+    { href: "/impostazioni/migrazione", label: "Migrazione dati" },
   ];
   return (
     <div className="space-y-5">

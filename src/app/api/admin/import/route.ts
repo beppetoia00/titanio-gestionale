@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { getSession } from "@/lib/auth";
 import { runSeed } from "@/lib/seed";
 import { counts, importAgenda, importBase, importClienti, importVendite, lookups, type BaseFiles } from "@/lib/import/wegest";
 
@@ -8,7 +9,7 @@ export const maxDuration = 60;
 
 /**
  * Endpoint di servizio per la migrazione iniziale dei dati (WeGest → Titanio).
- * Protetto da IMPORT_SECRET (o, in sua assenza, CRON_SECRET) via Authorization: Bearer …; rimuovere IMPORT_SECRET a migrazione conclusa. I dati arrivano a blocchi nel body:
+ * Accessibile all'admin loggato (usato da Impostazioni → Migrazione) o con IMPORT_SECRET/CRON_SECRET via Authorization: Bearer …. I dati arrivano a blocchi nel body:
  *  { kind: "seed" }
  *  { kind: "base", files: BaseFiles }
  *  { kind: "clienti", elenco: [...], dettagli: { [legacyId]: dettaglio } }
@@ -18,8 +19,11 @@ export const maxDuration = 60;
  * Idempotente: può essere rieseguito senza duplicare.
  */
 export async function POST(req: Request) {
+  // Accesso: amministratore loggato (pagina Impostazioni → Migrazione) oppure segreto di servizio
   const secret = process.env.IMPORT_SECRET || process.env.CRON_SECRET;
-  if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const bySecret = !!secret && req.headers.get("authorization") === `Bearer ${secret}`;
+  const session = bySecret ? null : await getSession();
+  if (!bySecret && session?.role !== "ADMIN") return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const body = await req.json();
   const t0 = Date.now();
   try {

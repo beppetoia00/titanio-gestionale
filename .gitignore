@@ -51,3 +51,4 @@ next-env.d.ts
 /.agents/
 /.windsurf/
 /.claude/
+/.migrazione-pacchetto/

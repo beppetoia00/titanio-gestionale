@@ -61,76 +61,78 @@ h2,
   letter-spacing: 0.02em;
 }
 
-.card {
-  background: #fff;
-  border-radius: var(--radius);
-  box-shadow: 0 1px 2px rgb(30 28 26 / 0.06), 0 8px 24px -16px rgb(30 28 26 / 0.18);
-}
+@layer components {
+  .card {
+    background: #fff;
+    border-radius: var(--radius);
+    box-shadow: 0 1px 2px rgb(30 28 26 / 0.06), 0 8px 24px -16px rgb(30 28 26 / 0.18);
+  }
 
-.btn,
-.btn-primary,
-.btn-gold,
-.btn-outline,
-.btn-ghost,
-.btn-danger,
-.btn-wa {
-  @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium tracking-wide transition disabled:opacity-50 disabled:cursor-not-allowed;
-}
-.btn-primary {
-  @apply bg-black text-white hover:bg-charcoal;
-}
-.btn-gold {
-  @apply bg-gold text-black hover:bg-gold-dark hover:text-white;
-}
-.btn-outline {
-  @apply border border-black/20 bg-white text-black hover:border-black;
-}
-.btn-ghost {
-  @apply text-stone hover:bg-ivory;
-}
-.btn-danger {
-  @apply border border-danger/40 text-danger hover:bg-danger hover:text-white;
-}
-.btn-wa {
-  @apply bg-wa text-white hover:brightness-95;
-}
+  .btn,
+  .btn-primary,
+  .btn-gold,
+  .btn-outline,
+  .btn-ghost,
+  .btn-danger,
+  .btn-wa {
+    @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-medium tracking-wide transition disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .btn-primary {
+    @apply bg-black text-white hover:bg-charcoal;
+  }
+  .btn-gold {
+    @apply bg-gold text-black hover:bg-gold-dark hover:text-white;
+  }
+  .btn-outline {
+    @apply border border-black/20 bg-white text-black hover:border-black;
+  }
+  .btn-ghost {
+    @apply text-stone hover:bg-ivory;
+  }
+  .btn-danger {
+    @apply border border-danger/40 text-danger hover:bg-danger hover:text-white;
+  }
+  .btn-wa {
+    @apply bg-wa text-white hover:brightness-95;
+  }
 
-.input {
-  @apply w-full rounded-xl border border-sand bg-white px-3.5 py-2.5 text-sm outline-none transition placeholder:text-grey/70 focus:border-gold focus:ring-2 focus:ring-gold/30;
-}
-.label {
-  @apply mb-1 block text-xs font-medium uppercase tracking-wider text-grey;
-}
+  .input {
+    @apply w-full rounded-xl border border-sand bg-white px-3.5 py-2.5 text-sm outline-none transition placeholder:text-grey/70 focus:border-gold focus:ring-2 focus:ring-gold/30;
+  }
+  .label {
+    @apply mb-1 block text-xs font-medium uppercase tracking-wider text-grey;
+  }
 
-.tab {
-  @apply border-b-2 border-transparent px-3 pb-2 text-sm text-grey hover:text-black;
-}
-.tab-active {
-  @apply border-gold font-medium text-black;
-}
+  .tab {
+    @apply border-b-2 border-transparent px-3 pb-2 text-sm text-grey hover:text-black;
+  }
+  .tab-active {
+    @apply border-gold font-medium text-black;
+  }
 
-.badge {
-  @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium;
-}
+  .badge {
+    @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium;
+  }
 
-.table {
-  @apply w-full text-sm;
-}
-.table th {
-  @apply px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-grey;
-}
-.table td {
-  @apply px-3 py-3 border-t border-ivory align-middle;
-}
-.table tbody tr:hover {
-  @apply bg-cream/60;
-}
+  .table {
+    @apply w-full text-sm;
+  }
+  .table th {
+    @apply px-3 py-2.5 text-left text-xs font-semibold uppercase tracking-wider text-grey;
+  }
+  .table td {
+    @apply px-3 py-3 border-t border-ivory align-middle;
+  }
+  .table tbody tr:hover {
+    @apply bg-cream/60;
+  }
 
-.nav-link {
-  @apply flex items-center gap-3 rounded-xl px-4 py-2.5 text-sm text-sand/80 transition hover:bg-white/5 hover:text-white;
-}
-.nav-link-active {
-  @apply bg-white/10 text-white;
+  .nav-link {
+    @apply flex items-center gap-3 rounded-xl px-4 py-2.5 text-sm text-sand/80 transition hover:bg-white/5 hover:text-white;
+  }
+  .nav-link-active {
+    @apply bg-white/10 text-white;
+  }
 }
 
 /* agenda */
@@ -158,5 +160,34 @@ h2,
 @media print {
   .no-print {
     display: none !important;
+  }
+}
+
+/* ───────── responsive (schermi piccoli) ───────── */
+@media (max-width: 1023px) {
+  /* le tabelle scorrono dentro la propria card invece di allargare la pagina */
+  .card:has(.table) {
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch;
+  }
+  .table th {
+    white-space: nowrap;
+  }
+  /* gli elementi di griglia non devono allargare la pagina */
+  .grid > * {
+    min-width: 0;
+  }
+}
+@media (max-width: 639px) {
+  h1.text-4xl,
+  h1.text-5xl {
+    font-size: 1.85rem;
+    line-height: 1.15;
+  }
+  h1.text-3xl {
+    font-size: 1.6rem;
+  }
+  .agenda-grid {
+    grid-template-columns: 48px repeat(var(--ops), minmax(150px, 1fr));
   }
 }

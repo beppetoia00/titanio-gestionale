@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { contactsVisibleTo } from "@/lib/money";
 
 export async function GET(req: Request) {
   const session = await getSession();
@@ -24,5 +25,5 @@ export async function GET(req: Request) {
     orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
     take: 12,
   });
-  return NextResponse.json(hits);
+  return NextResponse.json(contactsVisibleTo(session) ? hits : hits.map((h) => ({ ...h, mobile: null })));
 }

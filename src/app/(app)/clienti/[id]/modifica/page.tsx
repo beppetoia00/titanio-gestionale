@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
+import { contactsVisibleTo } from "@/lib/money";
 import { updateClient } from "@/lib/actions/clienti";
 import { ClientForm } from "@/components/ClientForm";
 
@@ -13,7 +14,7 @@ export default async function ModificaCliente({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ error?: string }>;
 }) {
-  await requireSession();
+  const session = await requireSession();
   const { id } = await params;
   const { error } = await searchParams;
   const [client, operators, sources] = await Promise.all([
@@ -28,7 +29,7 @@ export default async function ModificaCliente({
       <h1 className="text-4xl capitalize">
         Modifica: {client.lastName} {client.firstName}
       </h1>
-      <ClientForm action={action} client={client} operators={operators} sources={sources} error={error} submitLabel="Aggiorna profilo" />
+      <ClientForm action={action} client={client} operators={operators} sources={sources} error={error} submitLabel="Aggiorna profilo" canEditContacts={contactsVisibleTo(session)} />
     </div>
   );
 }

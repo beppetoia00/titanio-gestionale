@@ -1,20 +1,26 @@
+import { Plus } from "lucide-react";
 import { requireSession } from "@/lib/auth";
 import { Sidebar } from "@/components/Sidebar";
+import { MobileNav } from "@/components/MobileNav";
 import { ClientSearch } from "@/components/ClientSearch";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const session = await requireSession();
   return (
-    <div className="flex min-h-screen">
-      <Sidebar name={session.name} role={session.role} />
+    <div className="flex min-h-dvh">
+      <Sidebar name={session.name} role={session.role} className="sticky top-0 hidden h-dvh lg:flex" />
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="no-print sticky top-0 z-20 flex items-center justify-between gap-4 border-b border-sand/60 bg-cream/90 px-6 py-3 backdrop-blur">
-          <ClientSearch />
-          <a href="/clienti/nuovo" className="btn-gold">
-            Nuovo cliente
+        <header className="no-print sticky top-0 z-20 flex items-center gap-2 border-b border-sand/60 bg-cream/90 px-3 py-2 backdrop-blur sm:gap-4 sm:px-6 sm:py-3">
+          <MobileNav name={session.name} role={session.role} />
+          <div className="min-w-0 flex-1">
+            <ClientSearch />
+          </div>
+          <a href="/clienti/nuovo" className="btn-gold shrink-0 px-3 sm:px-5" title="Nuovo cliente">
+            <Plus size={18} className="sm:hidden" />
+            <span className="hidden sm:inline">Nuovo cliente</span>
           </a>
         </header>
-        <main className="flex-1 p-6">{children}</main>
+        <main className="min-w-0 flex-1 p-3 sm:p-4 lg:p-6">{children}</main>
       </div>
     </div>
   );

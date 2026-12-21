@@ -1,6 +1,7 @@
 import { startOfDay, endOfDay, parseISO, isValid } from "date-fns";
 import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
+import { contactsVisibleTo } from "@/lib/money";
 import { AgendaBoard } from "@/components/agenda/AgendaBoard";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +11,8 @@ export default async function AgendaPage({
 }: {
   searchParams: Promise<{ d?: string; cliente?: string }>;
 }) {
-  await requireSession();
+  const session = await requireSession();
+  const showContacts = contactsVisibleTo(session);
   const { d, cliente } = await searchParams;
   const parsed = d ? parseISO(d) : new Date();
   const day = isValid(parsed) ? parsed : new Date();
@@ -39,7 +41,7 @@ export default async function AgendaPage({
         id: a.id,
         clientId: a.clientId,
         clientName: a.client ? `${a.client.lastName} ${a.client.firstName}` : a.clientName ?? "",
-        clientMobile: a.client?.mobile ?? null,
+        clientMobile: showContacts ? a.client?.mobile ?? null : null,
         clientNote: a.client?.showNoteInCassa ? a.client.notes : null,
         operatorId: a.operatorId,
         startAt: a.startAt.toISOString(),
@@ -50,7 +52,7 @@ export default async function AgendaPage({
         reminderSentAt: a.reminderSentAt?.toISOString() ?? null,
         services: a.services.map((s) => ({ id: s.serviceId, name: s.name, duration: s.durationMin })),
       }))}
-      preselected={preselected ? { id: preselected.id, name: `${preselected.lastName} ${preselected.firstName}`, mobile: preselected.mobile } : null}
+      preselected={preselected ? { id: preselected.id, name: `${preselected.lastName} ${preselected.firstName}`, mobile: showContacts ? preselected.mobile : null } : null}
     />
   );
 }

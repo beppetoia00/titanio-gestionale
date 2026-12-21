@@ -30,10 +30,13 @@ const items = [
   { href: "/impostazioni", label: "Impostazioni", icon: Settings, admin: true },
 ];
 
-export function Sidebar({ name, role }: { name: string; role: "ADMIN" | "STAFF" }) {
+type Props = { name: string; role: "ADMIN" | "STAFF"; className?: string; onNavigate?: () => void };
+
+/** Barra laterale: fissa su desktop, usata anche dentro il menu a scomparsa su mobile */
+export function Sidebar({ name, role, className = "", onNavigate }: Props) {
   const path = usePathname();
   return (
-    <aside className="no-print flex h-screen w-64 shrink-0 flex-col bg-black text-white">
+    <aside className={`no-print flex h-full w-64 shrink-0 flex-col bg-black text-white ${className}`}>
       <div className="px-6 pb-4 pt-7">
         <Image src="/logo-titanio.svg" alt="Titanio" width={190} height={47} priority />
         <p className="mt-2 text-[10px] uppercase tracking-[0.3em] text-gold">Gestionale</p>
@@ -44,7 +47,7 @@ export function Sidebar({ name, role }: { name: string; role: "ADMIN" | "STAFF" 
           .map(({ href, label, icon: Icon }) => {
             const active = href === "/" ? path === "/" : path.startsWith(href);
             return (
-              <Link key={href} href={href} className={`nav-link ${active ? "nav-link-active" : ""}`}>
+              <Link key={href} href={href} onClick={onNavigate} className={`nav-link ${active ? "nav-link-active" : ""}`}>
                 <Icon size={18} strokeWidth={1.75} />
                 {label}
               </Link>

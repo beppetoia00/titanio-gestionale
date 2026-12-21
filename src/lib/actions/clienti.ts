@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
+import { contactsVisibleTo } from "@/lib/money";
 import { fireCrmEvent } from "@/lib/crm";
 import { enqueueAutomation } from "@/lib/messaging/automations";
 
@@ -85,11 +86,16 @@ export async function createClient(formData: FormData) {
 }
 
 export async function updateClient(id: string, formData: FormData) {
-  await requireSession();
+  const s = await requireSession();
   const parsed = schema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) redirect(`/clienti/${id}/modifica?error=${encodeURIComponent(parsed.error.issues[0].message)}`);
   const prev = await prisma.client.findUniqueOrThrow({ where: { id } });
   const data = toData(parsed.data);
+  // Lo staff non vede né modifica i recapiti: restano quelli già salvati
+  if (!contactsVisibleTo(s)) {
+    data.mobile = prev.mobile;
+    data.phone = prev.phone;
+  }
   await prisma.client.update({
     where: { id },
     data: {

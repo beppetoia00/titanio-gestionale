@@ -7,9 +7,11 @@ type Props = {
   sources: AcquisitionSource[];
   error?: string;
   submitLabel: string;
+  /** false per lo staff che modifica un cliente esistente: i recapiti restano riservati */
+  canEditContacts?: boolean;
 };
 
-export function ClientForm({ action, client, operators, sources, error, submitLabel }: Props) {
+export function ClientForm({ action, client, operators, sources, error, submitLabel, canEditContacts = true }: Props) {
   const c = client;
   const d = (v?: Date | null) => (v ? v.toISOString().slice(0, 10) : "");
   return (
@@ -36,12 +38,20 @@ export function ClientForm({ action, client, operators, sources, error, submitLa
           <Field label="Data di nascita">
             <input type="date" name="birthDate" defaultValue={d(c?.birthDate)} className="input" />
           </Field>
-          <Field label="Cellulare (WhatsApp)">
-            <input name="mobile" defaultValue={c?.mobile ?? ""} placeholder="3331234567" className="input" />
-          </Field>
-          <Field label="Telefono">
-            <input name="phone" defaultValue={c?.phone ?? ""} className="input" />
-          </Field>
+          {canEditContacts ? (
+            <>
+              <Field label="Cellulare (WhatsApp)">
+                <input name="mobile" defaultValue={c?.mobile ?? ""} placeholder="3331234567" className="input" />
+              </Field>
+              <Field label="Telefono">
+                <input name="phone" defaultValue={c?.phone ?? ""} className="input" />
+              </Field>
+            </>
+          ) : (
+            <Field label="Recapiti">
+              <p className="input bg-ivory/60 text-grey">Riservati all&apos;amministratore</p>
+            </Field>
+          )}
           <Field label="Email">
             <input type="email" name="email" defaultValue={c?.email ?? ""} className="input" />
           </Field>

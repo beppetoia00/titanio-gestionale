@@ -170,8 +170,9 @@ export function Cassa({
 
       {/* centro: catalogo */}
       <section className="card flex flex-col p-4">
-        <div className="mb-3 flex items-center gap-3">
+        <div className="mb-3 flex flex-wrap items-center gap-3">
           {client ? (
+
             <div className="flex flex-1 items-center justify-between rounded-xl border border-gold bg-gold/10 px-4 py-2">
               <div>
                 <p className="font-semibold capitalize">{client.name}</p>
@@ -191,7 +192,7 @@ export function Cassa({
               <ClientSearch placeholder="Cerca un cliente da inserire in lavorazione…" onPick={(c) => router.push(`/cassa?cliente=${c.id}`)} />
             </div>
           )}
-          <select className="input w-44" value={defaultOp} onChange={(e) => setDefaultOp(e.target.value)}>
+          <select className="input w-full sm:w-44" value={defaultOp} onChange={(e) => setDefaultOp(e.target.value)}>
             {operators.map((o) => (
               <option key={o.id} value={o.id}>
                 {o.name}
@@ -206,7 +207,7 @@ export function Cassa({
               {t}
             </button>
           ))}
-          <input className="input ml-auto w-64 py-1.5" placeholder={`Cerca ${tab}…`} value={q} onChange={(e) => setQ(e.target.value)} />
+          <input className="input ml-auto w-36 py-1.5 sm:w-64" placeholder={`Cerca ${tab}…`} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         <div className="max-h-[60vh] flex-1 overflow-auto">
           {grouped.map(([cat, items]) => (

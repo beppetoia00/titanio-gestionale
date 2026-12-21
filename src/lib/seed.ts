@@ -42,7 +42,7 @@ export async function runSeed(prisma: PrismaClient) {
     {
       key: "PROMEMORIA_APPUNTAMENTO",
       name: "Promemoria appuntamento (24h prima)",
-      body: "Ciao {{nome}}! Ti ricordiamo il tuo appuntamento da Titanio {{data}} alle {{ora}} con {{operatore}} per {{servizi}}. Se non puoi venire, avvisaci rispondendo a questo messaggio. A presto! ✂️",
+      body: "Ciao {{nome}} ✨ ti aspettiamo da Titanio {{data}} alle {{ora}} con {{operatore}} per {{servizi}}. Se hai bisogno di spostare l'appuntamento, rispondi a questo messaggio o chiamaci al 388 461 6732. A presto! ✂️ Titanio Parrucchieri · Roma",
       offsetMinutes: -24 * 60,
     },
     {

@@ -4,7 +4,7 @@ import { format, differenceInDays } from "date-fns";
 import { it } from "date-fns/locale";
 import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
-import { eur, num, filterPayments, PAYMENT_LABEL } from "@/lib/money";
+import { contactsVisibleTo, eur, num, filterPayments, PAYMENT_LABEL } from "@/lib/money";
 import { waLink } from "@/lib/messaging/whatsapp";
 import { addTechnicalNote, deleteClient, movePoints, moveCredit } from "@/lib/actions/clienti";
 
@@ -29,6 +29,7 @@ export default async function SchedaCliente({
   searchParams: Promise<{ tab?: string }>;
 }) {
   const session = await requireSession();
+  const showContacts = contactsVisibleTo(session);
   const { id } = await params;
   const { tab = "riepilogo" } = await searchParams;
   const c = await prisma.client.findUnique({
@@ -91,7 +92,7 @@ export default async function SchedaCliente({
             </div>
           </div>
           <div className="flex flex-wrap gap-2">
-            {c.mobile && (
+            {showContacts && c.mobile && (
               <a className="btn-wa" target="_blank" rel="noreferrer" href={waLink(`${c.mobilePrefix}${c.mobile}`, `Ciao ${cap(c.firstName)}, `)}>
                 WhatsApp
               </a>
@@ -120,8 +121,8 @@ export default async function SchedaCliente({
         <div className="grid gap-5 lg:grid-cols-2">
           <div className="space-y-4">
             <Card>
-              <Row label="Cellulare" value={c.mobile ? `${c.mobilePrefix} ${c.mobile}` : "– –"} />
-              <Row label="Telefono" value={c.phone ?? "– –"} />
+              <Row label="Cellulare" value={showContacts ? (c.mobile ? `${c.mobilePrefix} ${c.mobile}` : "– –") : c.mobile ? "•••• riservato" : "– –"} />
+              {showContacts && <Row label="Telefono" value={c.phone ?? "– –"} />}
               <Row label="Email" value={c.email ?? "– –"} />
               <Row label="Indirizzo" value={[c.address, c.cap, c.city, c.province].filter(Boolean).join(", ") || "– –"} />
               <Row label="Data di nascita" value={c.birthDate ? format(c.birthDate, "d MMMM yyyy", { locale: it }) : "– –"} />

@@ -112,7 +112,7 @@ export default async function Statistiche({ searchParams }: { searchParams: Prom
             {format(dal, "d MMM yyyy", { locale: it })} – {format(al, "d MMM yyyy", { locale: it })} · {days} giorni
           </p>
         </div>
-        <form className="flex items-end gap-2">
+        <form className="flex flex-wrap items-end gap-2">
           <label>
             <span className="label">Dal</span>
             <input type="date" name="dal" defaultValue={format(dal, "yyyy-MM-dd")} className="input" />

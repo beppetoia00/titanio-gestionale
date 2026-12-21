@@ -36,7 +36,7 @@ export function ClientSearch({ onPick, placeholder }: { onPick?: (c: Hit) => voi
         onChange={(e) => setQ(e.target.value)}
         onFocus={() => hits.length && setOpen(true)}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
-        placeholder={placeholder ?? "Cerca cliente per nome, cellulare o fidelity…"}
+        placeholder={placeholder ?? "Cerca cliente…"}
         className="input pl-9"
       />
       {open && hits.length > 0 && (

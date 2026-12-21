@@ -3,7 +3,7 @@ import { format } from "date-fns";
 import { it } from "date-fns/locale";
 import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
-import { eur, num, paymentsWhereFor } from "@/lib/money";
+import { contactsVisibleTo, eur, num, paymentsWhereFor } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
 const PAGE = 50;
@@ -14,6 +14,7 @@ export default async function ClientiPage({
   searchParams: Promise<{ q?: string; p?: string; f?: string }>;
 }) {
   const session = await requireSession();
+  const showContacts = contactsVisibleTo(session);
   const { q = "", p = "1", f = "" } = await searchParams;
   const page = Math.max(1, Number(p) || 1);
   const parts = q.trim().split(/\s+/).filter(Boolean);
@@ -102,7 +103,7 @@ export default async function ClientiPage({
           <thead>
             <tr>
               <th>Nome</th>
-              <th>Cellulare</th>
+              {showContacts && <th>Cellulare</th>}
               <th>Punti</th>
               <th>Frequenza</th>
               <th>Passaggi</th>
@@ -120,7 +121,7 @@ export default async function ClientiPage({
                 <Fragment key={c.id}>
                   {showLetter && (
                     <tr>
-                      <td colSpan={8} className="bg-cream/70 py-1.5 text-base font-semibold">
+                      <td colSpan={showContacts ? 8 : 7} className="bg-cream/70 py-1.5 text-base font-semibold">
                         {L}
                       </td>
                     </tr>
@@ -132,7 +133,7 @@ export default async function ClientiPage({
                       </Link>
                       <p className="text-xs text-grey">{c.email || "– –"}</p>
                     </td>
-                    <td>{c.mobile ?? "–"}</td>
+                    {showContacts && <td>{c.mobile ?? "–"}</td>}
                     <td>{c.points}</td>
                     <td className="capitalize">{c.frequency ?? "–"}</td>
                     <td>{c._count.sales}</td>

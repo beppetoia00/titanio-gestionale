@@ -106,9 +106,9 @@ export function AgendaBoard(props: {
   const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
 
   return (
-    <div className="-m-6 flex h-[calc(100vh-57px)] flex-col">
+    <div className="-m-3 flex h-[calc(100dvh-53px)] flex-col sm:-m-4 sm:h-[calc(100dvh-61px)] lg:-m-6">
       {/* barra date */}
-      <div className="no-print flex items-center gap-2 border-b border-sand/60 bg-white px-4 py-2">
+      <div className="no-print flex flex-wrap items-center gap-2 border-b border-sand/60 bg-white px-3 py-2 sm:px-4">
         <button onClick={() => go(addDays(day, -1))} className="btn-ghost px-2">
           <ChevronLeft size={18} />
         </button>
@@ -118,12 +118,17 @@ export function AgendaBoard(props: {
         <button onClick={() => go(addDays(day, 1))} className="btn-ghost px-2">
           <ChevronRight size={18} />
         </button>
-        <input type="date" value={format(day, "yyyy-MM-dd")} onChange={(e) => e.target.value && go(parseISO(e.target.value))} className="input w-44 py-1.5" />
-        <h1 className="ml-2 whitespace-nowrap text-2xl capitalize">{format(day, "EEEE d MMMM yyyy", { locale: it })}</h1>
+        <input type="date" value={format(day, "yyyy-MM-dd")} onChange={(e) => e.target.value && go(parseISO(e.target.value))} className="input hidden w-44 py-1.5 sm:block" />
+        <h1 className="ml-1 whitespace-nowrap text-lg capitalize sm:ml-2 sm:text-2xl">
+          <span className="sm:hidden">{format(day, "EEE d MMM", { locale: it })}</span>
+          <span className="hidden sm:inline">{format(day, "EEEE d MMMM yyyy", { locale: it })}</span>
+        </h1>
         <div className="ml-auto flex items-center gap-2 text-xs text-grey">
-          <span className="badge bg-ivory text-stone">{totals.n} appuntamenti</span>
-          <span className="badge bg-ok/10 text-ok">{totals.done} completati</span>
-          {totals.lost > 0 && <span className="badge bg-danger/10 text-danger">{totals.lost} persi</span>}
+          <div className="hidden items-center gap-2 md:flex">
+            <span className="badge bg-ivory text-stone">{totals.n} appuntamenti</span>
+            <span className="badge bg-ok/10 text-ok">{totals.done} completati</span>
+            {totals.lost > 0 && <span className="badge bg-danger/10 text-danger">{totals.lost} persi</span>}
+          </div>
           <details className="relative">
             <summary className="btn-outline cursor-pointer list-none py-1.5 text-xs">Operatori</summary>
             <div className="card absolute right-0 z-30 mt-1 w-48 p-2">
@@ -144,11 +149,13 @@ export function AgendaBoard(props: {
               ))}
             </div>
           </details>
-          <button onClick={() => window.print()} className="btn-ghost px-2">
-            <Printer size={16} />
-          </button>
-          <button onClick={() => setEditing({ startAt: setMinutes(setHours(day, oh), om).toISOString(), operatorId: ops[0]?.id ?? "", services: [] })} className="btn-primary py-1.5 text-xs">
-            <Plus size={14} /> Appuntamento
+          <span className="hidden sm:block">
+            <button onClick={() => window.print()} className="btn-ghost px-2">
+              <Printer size={16} />
+            </button>
+          </span>
+          <button onClick={() => setEditing({ startAt: setMinutes(setHours(day, oh), om).toISOString(), operatorId: ops[0]?.id ?? "", services: [] })} className="btn-primary px-3 py-1.5 text-xs sm:px-5">
+            <Plus size={14} /> <span className="hidden sm:inline">Appuntamento</span><span className="sm:hidden">Nuovo</span>
           </button>
         </div>
       </div>

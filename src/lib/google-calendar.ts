@@ -96,6 +96,9 @@ export async function syncAppointmentToGoogle(appointmentId: string) {
   if (!a) return;
   if (a.status === "ANNULLATO") return deleteGoogleEvent(appointmentId);
   const who = a.client ? `${cap(a.client.lastName)} ${cap(a.client.firstName)}` : a.clientName ?? "Cliente";
+  // Invito via email alla cliente: solo se attivo nelle impostazioni e se in scheda c'è un indirizzo valido
+  const clientEmail = a.client?.email?.trim().toLowerCase();
+  const invite = auth.cfg.inviteClients && clientEmail && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clientEmail);
   const body = {
     summary: `${who} · ${a.services.map((s) => s.name).join(", ")}`,
     description: [a.operator && `Operatore: ${a.operator.name}`, a.client?.mobile && `Tel: ${a.client.mobilePrefix}${a.client.mobile}`, a.notes]
@@ -103,12 +106,18 @@ export async function syncAppointmentToGoogle(appointmentId: string) {
       .join("\n"),
     start: { dateTime: a.startAt.toISOString(), timeZone: "Europe/Rome" },
     end: { dateTime: a.endAt.toISOString(), timeZone: "Europe/Rome" },
+    location: "Titanio Parrucchieri · Roma",
     extendedProperties: { private: { titanioId: a.id } },
+    guestsCanInviteOthers: false,
+    guestsCanSeeOtherGuests: false,
+    reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 24 * 60 }, { method: "email", minutes: 24 * 60 }] },
+    ...(invite ? { attendees: [{ email: clientEmail, displayName: who, responseStatus: "needsAction" }] } : {}),
   };
   const cal = encodeURIComponent(auth.cfg.calendarId);
+  // sendUpdates=all: Google invia alla cliente l'email di invito (creazione) e di aggiornamento (spostamento)
   const url = a.googleEventId
-    ? `https://www.googleapis.com/calendar/v3/calendars/${cal}/events/${a.googleEventId}`
-    : `https://www.googleapis.com/calendar/v3/calendars/${cal}/events`;
+    ? `https://www.googleapis.com/calendar/v3/calendars/${cal}/events/${a.googleEventId}?sendUpdates=all`
+    : `https://www.googleapis.com/calendar/v3/calendars/${cal}/events?sendUpdates=all`;
   const r = await fetch(url, {
     method: a.googleEventId ? "PATCH" : "POST",
     headers: { authorization: `Bearer ${auth.token}`, "content-type": "application/json" },
@@ -128,7 +137,8 @@ export async function deleteGoogleEvent(appointmentId: string) {
   if (!auth) return;
   const a = await prisma.appointment.findUnique({ where: { id: appointmentId } });
   if (!a?.googleEventId) return;
-  await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(auth.cfg.calendarId)}/events/${a.googleEventId}`, {
+  // sendUpdates=all: la cliente riceve l'email di annullamento
+  await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(auth.cfg.calendarId)}/events/${a.googleEventId}?sendUpdates=all`, {
     method: "DELETE",
     headers: { authorization: `Bearer ${auth.token}` },
   });

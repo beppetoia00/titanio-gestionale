@@ -745,6 +745,7 @@ model GoogleCalendarConfig {
   id           String    @id @default("default")
   accountEmail String?   // es. titanioappia@gmail.com
   calendarId   String    @default("primary")
+  inviteClients Boolean  @default(true) // invia l'invito Google Calendar via email alla cliente (se ha un indirizzo in scheda)
   accessToken  String?
   refreshToken String?
   expiresAt    DateTime?

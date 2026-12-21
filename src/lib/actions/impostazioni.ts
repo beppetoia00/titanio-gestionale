@@ -237,8 +237,8 @@ export async function saveGoogleCalendarId(formData: FormData) {
   await requireAdmin();
   await prisma.googleCalendarConfig.upsert({
     where: { id: "default" },
-    update: { calendarId: str(formData.get("calendarId")) || "primary" },
-    create: { id: "default", calendarId: str(formData.get("calendarId")) || "primary" },
+    update: { calendarId: str(formData.get("calendarId")) || "primary", inviteClients: formData.get("inviteClients") === "on" },
+    create: { id: "default", calendarId: str(formData.get("calendarId")) || "primary", inviteClients: formData.get("inviteClients") === "on" },
   });
   revalidatePath("/impostazioni/integrazioni");
 }

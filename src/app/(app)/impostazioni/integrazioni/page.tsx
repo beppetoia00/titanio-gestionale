@@ -89,7 +89,7 @@ export default async function Integrazioni({ searchParams }: { searchParams: Pro
               <li>Su twilio.com crea l&apos;account, poi Messaging → Senders → WhatsApp senders → &quot;Create new sender&quot; e registra il numero del salone (serve un numero NON già collegato a un altro account WhatsApp Business: in alternativa acquista un numero Twilio).</li>
               <li>Completa il profilo Business (nome Titanio Parrucchieri, logo, indirizzo) e attendi l&apos;approvazione Meta tramite Twilio.</li>
               <li>Su Vercel imposta WHATSAPP_PROVIDER=twilio, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN (Console → Account info) e TWILIO_WHATSAPP_FROM (il numero, es. +39333…), poi fai redeploy.</li>
-              <li>Per i messaggi automatici fuori dalla finestra di 24 ore (promemoria, compleanni) crea i Content Template in Messaging → Content Template Builder, falli approvare e incolla il loro SID (HX…) nel campo &quot;Template approvato&quot; del modello corrispondente. Usa una sola variabile {"{{1}}"}: il gestionale la riempie con il testo completo.</li>
+              <li>Per i messaggi automatici fuori dalla finestra di 24 ore (promemoria, compleanni) crea i Content Template in Messaging → Content Template Builder, falli approvare e incolla il loro SID (HX…) nel campo &quot;Template approvato&quot; del modello corrispondente. Le variabili {"{{1}}"}, {"{{2}}"}… vengono riempite nell&apos;ordine in cui i segnaposto ({"{{nome}}"}, {"{{data}}"}, {"{{ora}}"}, {"{{servizi}}"}) compaiono nel testo del modello.</li>
             </ol>
             <p className="mt-2 text-xs text-grey">Alternativa diretta Meta Cloud API: WHATSAPP_PROVIDER=meta con WHATSAPP_PHONE_NUMBER_ID e WHATSAPP_ACCESS_TOKEN.</p>
           </div>
@@ -107,18 +107,22 @@ export default async function Integrazioni({ searchParams }: { searchParams: Pro
             <h2 className="text-2xl">Google Calendar</h2>
             <span className={`badge ${google?.active ? "bg-ok/10 text-ok" : "bg-ivory text-grey"}`}>{google?.active ? `collegato · ${google.accountEmail ?? ""}` : "non collegato"}</span>
           </div>
-          <p className="text-sm text-grey">Ogni appuntamento creato, spostato o annullato viene sincronizzato sul calendario Google del salone (account titanioappia@gmail.com).</p>
+          <p className="text-sm text-grey">
+            Ogni appuntamento creato, spostato o annullato viene sincronizzato sul calendario Google del salone (account titanioappia@gmail.com). Se la cliente ha un indirizzo email in scheda riceve l&apos;invito
+            di Google Calendar (e l&apos;aggiornamento o l&apos;annullamento quando l&apos;appuntamento cambia).
+          </p>
           {sp.google === "ok" && <p className="rounded-xl bg-ok/10 p-3 text-sm text-ok">Account Google collegato correttamente.</p>}
           {sp.google && sp.google !== "ok" && <p className="rounded-xl bg-danger/10 p-3 text-sm text-danger">Errore collegamento: {sp.google}</p>}
           {google?.lastError && <p className="text-xs text-danger">Ultimo errore: {google.lastError}</p>}
           {google?.lastSyncAt && <p className="text-xs text-grey">Ultima sincronizzazione: {google.lastSyncAt.toLocaleString("it-IT")}</p>}
           {!googleEnv && (
             <div className="rounded-xl bg-ivory p-4 text-sm">
-              <p className="font-medium">Configurazione necessaria (una volta sola):</p>
+              <p className="font-medium">Configurazione necessaria (una volta sola, con l&apos;account titanioappia@gmail.com):</p>
               <ol className="mt-1 list-decimal space-y-1 pl-5 text-stone">
-                <li>Su console.cloud.google.com crea un progetto, abilita la Google Calendar API.</li>
-                <li>Crea credenziali OAuth 2.0 "Applicazione web" con redirect URI: <code>{process.env.APP_URL ?? "https://TUO-DOMINIO"}/api/google/callback</code>.</li>
-                <li>Imposta su Vercel GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET e APP_URL, poi torna qui e premi "Collega account Google".</li>
+                <li>Su console.cloud.google.com crea un progetto &quot;Titanio Gestionale&quot; e in &quot;API e servizi → Libreria&quot; abilita la <b>Google Calendar API</b>.</li>
+                <li>In &quot;Schermata consenso OAuth&quot; scegli tipo <b>Esterno</b>, compila nome app ed email, poi in &quot;Pubblico&quot; premi <b>Pubblica app</b> (altrimenti il collegamento scade ogni 7 giorni).</li>
+                <li>In &quot;Credenziali → Crea credenziali → ID client OAuth&quot; scegli <b>Applicazione web</b> e come URI di reindirizzamento inserisci: <code>{process.env.APP_URL ?? "https://TUO-DOMINIO"}/api/google/callback</code>.</li>
+                <li>Imposta su Vercel GOOGLE_CLIENT_ID e GOOGLE_CLIENT_SECRET, fai redeploy, torna qui e premi &quot;Collega account Google&quot; accedendo con titanioappia@gmail.com (se Google avvisa &quot;app non verificata&quot;, premi Avanzate → Vai a Titanio Gestionale).</li>
               </ol>
             </div>
           )}
@@ -138,11 +142,16 @@ export default async function Integrazioni({ searchParams }: { searchParams: Pro
               </a>
             )}
           </div>
-          <form action={saveGoogleCalendarId} className="flex items-end gap-2">
-            <Field label="ID calendario (primary = calendario principale)">
-              <input name="calendarId" defaultValue={google?.calendarId ?? "primary"} className="input" />
-            </Field>
-            <button className="btn-outline">Salva</button>
+          <form action={saveGoogleCalendarId} className="space-y-2">
+            <div className="flex items-end gap-2">
+              <Field label="ID calendario (primary = calendario principale)">
+                <input name="calendarId" defaultValue={google?.calendarId ?? "primary"} className="input" />
+              </Field>
+              <button className="btn-outline">Salva</button>
+            </div>
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" name="inviteClients" defaultChecked={google?.inviteClients ?? true} /> Invia l&apos;invito via email alla cliente (solo se ha un indirizzo email in scheda)
+            </label>
           </form>
         </section>
       </div>

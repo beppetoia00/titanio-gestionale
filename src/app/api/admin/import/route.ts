@@ -8,7 +8,7 @@ export const maxDuration = 60;
 
 /**
  * Endpoint di servizio per la migrazione iniziale dei dati (WeGest → Titanio).
- * Protetto da CRON_SECRET (Authorization: Bearer …). I dati arrivano a blocchi nel body:
+ * Protetto da IMPORT_SECRET (o, in sua assenza, CRON_SECRET) via Authorization: Bearer …; rimuovere IMPORT_SECRET a migrazione conclusa. I dati arrivano a blocchi nel body:
  *  { kind: "seed" }
  *  { kind: "base", files: BaseFiles }
  *  { kind: "clienti", elenco: [...], dettagli: { [legacyId]: dettaglio } }
@@ -18,7 +18,7 @@ export const maxDuration = 60;
  * Idempotente: può essere rieseguito senza duplicare.
  */
 export async function POST(req: Request) {
-  const secret = process.env.CRON_SECRET;
+  const secret = process.env.IMPORT_SECRET || process.env.CRON_SECRET;
   if (!secret || req.headers.get("authorization") !== `Bearer ${secret}`) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const body = await req.json();
   const t0 = Date.now();

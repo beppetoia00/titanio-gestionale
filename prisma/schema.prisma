@@ -1,0 +1,754 @@
+// Titanio Gestionale - schema dati
+// Postgres + Prisma 7
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ───────────────────────── Accessi ─────────────────────────
+
+enum Role {
+  ADMIN
+  STAFF
+}
+
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String
+  passwordHash String
+  role         Role      @default(STAFF)
+  active       Boolean   @default(true)
+  operator     Operator? @relation(fields: [operatorId], references: [id])
+  operatorId   String?   @unique
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  auditLogs    AuditLog[]
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  user      User?    @relation(fields: [userId], references: [id])
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  details   Json?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+}
+
+// ───────────────────────── Salone ─────────────────────────
+
+model Salon {
+  id            String   @id @default("default")
+  name          String   @default("Titanio Parrucchieri")
+  address       String?
+  city          String?
+  province      String?
+  cap           String?
+  phone         String?
+  mobile        String?
+  email         String?
+  vat           String?
+  fiscalCode    String?
+  website       String?
+  instagram     String?
+  openingHours  Json?    // { lunedi:{stato,f1:{inizio,fine},f2:{...}}, ... }
+  agendaStepMin Int      @default(15)
+  settings      Json?    // impostazioni varie (cassa, stampe, agenda)
+  updatedAt     DateTime @updatedAt
+}
+
+// ───────────────────────── Operatori ─────────────────────────
+
+model Operator {
+  id            String   @id @default(cuid())
+  legacyId      String?  @unique
+  name          String
+  initials      String?
+  color         String?
+  showInAgenda  Boolean  @default(true)
+  showInCassa   Boolean  @default(true)
+  showInApp     Boolean  @default(true)
+  coefficient   Float    @default(1)
+  shifts        Json?    // turni settimanali
+  sortOrder     Int      @default(0)
+  active        Boolean  @default(true)
+  user          User?
+  appointments  Appointment[]
+  saleItems     SaleItem[]
+  sales         Sale[]
+  techNotes     TechnicalNote[]
+  preferredBy   Client[] @relation("PreferredOperator")
+  absences      OperatorAbsence[]
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+model OperatorAbsence {
+  id         String   @id @default(cuid())
+  operator   Operator @relation(fields: [operatorId], references: [id], onDelete: Cascade)
+  operatorId String
+  date       DateTime @db.Date
+  status     String   // assente | presente (orario diverso)
+  f1Start    String?
+  f1End      String?
+  f2Start    String?
+  f2End      String?
+  note       String?
+
+  @@index([operatorId, date])
+}
+
+// ───────────────────────── Servizi ─────────────────────────
+
+model Department {
+  id         String            @id @default(cuid())
+  legacyId   String?           @unique
+  name       String
+  categories ServiceCategory[]
+  productCategories ProductCategory[]
+}
+
+model ServiceCategory {
+  id           String      @id @default(cuid())
+  legacyId     String?     @unique
+  name         String
+  color        String?
+  department   Department? @relation(fields: [departmentId], references: [id])
+  departmentId String?
+  sortOrder    Int         @default(0)
+  services     Service[]
+}
+
+model Service {
+  id               String          @id @default(cuid())
+  legacyId         String?         @unique
+  name             String
+  category         ServiceCategory? @relation(fields: [categoryId], references: [id])
+  categoryId       String?
+  price            Decimal         @default(0) @db.Decimal(10, 2)
+  durationClient   Int             @default(30) // minuti
+  durationOperator Int             @default(30)
+  color            String?
+  showInCassa      Boolean         @default(true)
+  showInFiche      Boolean         @default(true)
+  showInApp        Boolean         @default(true)
+  pointsEnabled    Boolean         @default(false)
+  active           Boolean         @default(true)
+  isCombo          Boolean         @default(false)
+  appointmentServices AppointmentService[]
+  saleItems        SaleItem[]
+  planServices     SubscriptionPlanService[]
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+}
+
+// ───────────────────────── Prodotti ─────────────────────────
+
+model ProductCategory {
+  id           String      @id @default(cuid())
+  legacyId     String?     @unique
+  name         String
+  department   Department? @relation(fields: [departmentId], references: [id])
+  departmentId String?
+  products     Product[]
+}
+
+model Supplier {
+  id       String    @id @default(cuid())
+  legacyId String?   @unique
+  name     String
+  email    String?
+  phone    String?
+  notes    String?
+  active   Boolean   @default(true)
+  products Product[]
+}
+
+model Product {
+  id            String           @id @default(cuid())
+  legacyId      String?          @unique
+  name          String
+  barcode       String?
+  sku           String?
+  brand         String?
+  line          String?
+  unit          String?
+  category      ProductCategory? @relation(fields: [categoryId], references: [id])
+  categoryId    String?
+  supplier      Supplier?        @relation(fields: [supplierId], references: [id])
+  supplierId    String?
+  purchasePrice Decimal          @default(0) @db.Decimal(10, 2) // iva esclusa
+  salePrice     Decimal          @default(0) @db.Decimal(10, 2) // iva inclusa
+  vat           Int              @default(22)
+  stock         Int              @default(0)
+  minStock      Int              @default(0)
+  showInCassa   Boolean          @default(true)
+  pointsEnabled Boolean          @default(false)
+  active        Boolean          @default(true)
+  movements     StockMovement[]
+  saleItems     SaleItem[]
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  @@index([barcode])
+}
+
+enum StockMovementType {
+  CARICO
+  SCARICO
+  VENDITA
+  RETTIFICA
+  INVENTARIO
+}
+
+model StockMovement {
+  id          String            @id @default(cuid())
+  product     Product           @relation(fields: [productId], references: [id], onDelete: Cascade)
+  productId   String
+  type        StockMovementType
+  quantity    Int
+  value       Decimal?          @db.Decimal(10, 2)
+  description String?
+  createdAt   DateTime          @default(now())
+}
+
+// ───────────────────────── Clienti ─────────────────────────
+
+enum Gender {
+  F
+  M
+  ALTRO
+}
+
+model AcquisitionSource {
+  id       String   @id @default(cuid())
+  legacyId String?  @unique
+  name     String
+  clients  Client[]
+}
+
+model Profession {
+  id       String   @id @default(cuid())
+  legacyId String?  @unique
+  name     String
+  clients  Client[]
+}
+
+model Tag {
+  id       String      @id @default(cuid())
+  legacyId String?     @unique
+  name     String
+  color    String?
+  clients  ClientTag[]
+}
+
+model ClientTag {
+  client   Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId String
+  tag      Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  tagId    String
+
+  @@id([clientId, tagId])
+}
+
+model Client {
+  id                  String    @id @default(cuid())
+  legacyId            String?   @unique
+  firstName           String
+  lastName            String
+  gender              Gender?
+  birthDate           DateTime? @db.Date
+  mobile              String?
+  mobilePrefix        String    @default("+39")
+  phone               String?
+  email               String?
+  address             String?
+  city                String?
+  province            String?
+  cap                 String?
+  nationality         String?
+  fidelityCard        String?
+  notes               String?
+  showNoteInCassa     Boolean   @default(false)
+  // fatturazione
+  billingType         String?   // Persona | Azienda
+  companyName         String?
+  vat                 String?
+  fiscalCode          String?
+  pec                 String?
+  sdiCode             String?
+  // privacy
+  privacyAccepted     Boolean   @default(false)
+  privacyDate         DateTime?
+  privacyProfiling    Boolean   @default(false)
+  privacyMarketing    Boolean   @default(false)
+  privacyHealth       Boolean   @default(false)
+  // relazioni
+  source              AcquisitionSource? @relation(fields: [sourceId], references: [id])
+  sourceId            String?
+  profession          Profession? @relation(fields: [professionId], references: [id])
+  professionId        String?
+  preferredOperator   Operator? @relation("PreferredOperator", fields: [preferredOperatorId], references: [id])
+  preferredOperatorId String?
+  tags                ClientTag[]
+  points              Int       @default(0)
+  frequency           String?   // occasionale | mensile | ...
+  registeredAt        DateTime  @default(now())
+  hasApp              Boolean   @default(false)
+  whatsappOptIn       Boolean   @default(true)
+  active              Boolean   @default(true)
+  deletedAt           DateTime?
+  appointments        Appointment[]
+  sales               Sale[]
+  techNotes           TechnicalNote[]
+  subscriptions       ClientSubscription[]
+  creditMovements     CreditMovement[]
+  pointsMovements     PointsMovement[]
+  messages            MessageLog[]
+  vouchers            VoucherAssignment[]
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([lastName, firstName])
+  @@index([mobile])
+}
+
+model TechnicalNoteType {
+  id       String          @id @default(cuid())
+  legacyId String?         @unique
+  name     String
+  notes    TechnicalNote[]
+}
+
+model TechnicalNote {
+  id         String             @id @default(cuid())
+  legacyId   String?            @unique
+  client     Client             @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId   String
+  type       TechnicalNoteType? @relation(fields: [typeId], references: [id])
+  typeId     String?
+  operator   Operator?          @relation(fields: [operatorId], references: [id])
+  operatorId String?
+  text       String
+  photos     Json?
+  createdAt  DateTime           @default(now())
+
+  @@index([clientId])
+}
+
+// ───────────────────────── Agenda ─────────────────────────
+
+enum AppointmentStatus {
+  PRENOTATO
+  CONFERMATO
+  IN_LAVORAZIONE
+  COMPLETATO
+  ANNULLATO
+  NON_PRESENTATO
+}
+
+enum AppointmentSource {
+  SALONE
+  APP
+  WHATSAPP
+  TELEFONO
+  WEB
+}
+
+model Appointment {
+  id              String            @id @default(cuid())
+  legacyId        String?           @unique
+  client          Client?           @relation(fields: [clientId], references: [id])
+  clientId        String?
+  clientName      String?           // per appuntamenti senza scheda
+  operator        Operator?         @relation(fields: [operatorId], references: [id])
+  operatorId      String?
+  startAt         DateTime
+  endAt           DateTime
+  status          AppointmentStatus @default(PRENOTATO)
+  source          AppointmentSource @default(SALONE)
+  notes           String?
+  color           String?
+  reminderSentAt  DateTime?
+  confirmedAt     DateTime?
+  googleEventId   String?
+  services        AppointmentService[]
+  sale            Sale?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  @@index([startAt])
+  @@index([operatorId, startAt])
+  @@index([clientId])
+}
+
+model AppointmentService {
+  id            String      @id @default(cuid())
+  appointment   Appointment @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  appointmentId String
+  service       Service?    @relation(fields: [serviceId], references: [id])
+  serviceId     String?
+  name          String
+  durationMin   Int
+  price         Decimal?    @db.Decimal(10, 2)
+  sortOrder     Int         @default(0)
+}
+
+// ───────────────────────── Cassa ─────────────────────────
+
+enum PaymentMethod {
+  CONTANTI
+  BANCOMAT
+  CARTA
+  ALTRO
+  CREDITO
+  ABBONAMENTO
+  SOSPESO
+}
+
+enum DocumentType {
+  NESSUNO
+  SCONTRINO
+  FATTURA
+  RICEVUTA
+}
+
+enum SaleStatus {
+  APERTO
+  COMPLETATO
+  SOSPESO
+  ANNULLATO
+}
+
+model Sale {
+  id            String       @id @default(cuid())
+  legacyId      String?      @unique
+  number        Int          @default(autoincrement())
+  client        Client?      @relation(fields: [clientId], references: [id])
+  clientId      String?
+  cashier       Operator?    @relation(fields: [cashierId], references: [id])
+  cashierId     String?
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id])
+  appointmentId String?      @unique
+  date          DateTime     @default(now())
+  status        SaleStatus   @default(COMPLETATO)
+  documentType  DocumentType @default(NESSUNO)
+  subtotal      Decimal      @default(0) @db.Decimal(10, 2)
+  discount      Decimal      @default(0) @db.Decimal(10, 2)
+  total         Decimal      @default(0) @db.Decimal(10, 2)
+  paid          Decimal      @default(0) @db.Decimal(10, 2)
+  suspended     Decimal      @default(0) @db.Decimal(10, 2) // sospeso
+  notes         String?
+  items         SaleItem[]
+  payments      Payment[]
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@index([date])
+  @@index([clientId])
+}
+
+enum SaleItemType {
+  SERVIZIO
+  PRODOTTO
+  ABBONAMENTO
+  GIFT_CARD
+  CREDITO
+  ALTRO
+}
+
+model SaleItem {
+  id          String       @id @default(cuid())
+  sale        Sale         @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  saleId      String
+  type        SaleItemType
+  service     Service?     @relation(fields: [serviceId], references: [id])
+  serviceId   String?
+  product     Product?     @relation(fields: [productId], references: [id])
+  productId   String?
+  name        String
+  operator    Operator?    @relation(fields: [operatorId], references: [id])
+  operatorId  String?
+  quantity    Int          @default(1)
+  listPrice   Decimal      @default(0) @db.Decimal(10, 2)
+  discountPct Decimal      @default(0) @db.Decimal(5, 2)
+  price       Decimal      @default(0) @db.Decimal(10, 2) // prezzo applicato (totale riga)
+  proposal    Boolean      @default(false) // "proposta" dall'operatore
+  subscriptionUse Boolean  @default(false)
+}
+
+model Payment {
+  id       String        @id @default(cuid())
+  sale     Sale          @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  saleId   String
+  method   PaymentMethod
+  amount   Decimal       @db.Decimal(10, 2)
+  note     String?
+  createdAt DateTime     @default(now())
+
+  @@index([method])
+}
+
+// ───────────────────────── Spese ─────────────────────────
+
+model ExpenseArea {
+  id    String        @id @default(cuid())
+  name  String
+  items ExpenseItem[]
+}
+
+model ExpenseItem {
+  id       String       @id @default(cuid())
+  legacyId String?      @unique
+  name     String
+  area     ExpenseArea? @relation(fields: [areaId], references: [id])
+  areaId   String?
+  expenses Expense[]
+}
+
+model Expense {
+  id          String       @id @default(cuid())
+  legacyId    String?      @unique
+  item        ExpenseItem? @relation(fields: [itemId], references: [id])
+  itemId      String?
+  description String?
+  amount      Decimal      @db.Decimal(10, 2)
+  method      String?
+  paid        Boolean      @default(true)
+  date        DateTime     @db.Date
+  dueDate     DateTime?    @db.Date
+  visibleToStaff Boolean   @default(false)
+  createdAt   DateTime     @default(now())
+
+  @@index([date])
+}
+
+// ───────────────────────── Promozioni ─────────────────────────
+
+model SubscriptionPlan {
+  id           String   @id @default(cuid())
+  legacyId     String?  @unique
+  name         String
+  price        Decimal  @db.Decimal(10, 2)
+  value        Decimal? @db.Decimal(10, 2)
+  durationDays Int?
+  assignable   Boolean  @default(true)
+  services     SubscriptionPlanService[]
+  assigned     ClientSubscription[]
+}
+
+model SubscriptionPlanService {
+  id        String           @id @default(cuid())
+  plan      SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+  planId    String
+  service   Service          @relation(fields: [serviceId], references: [id])
+  serviceId String
+  quantity  Int              @default(1)
+  unitPrice Decimal?         @db.Decimal(10, 2)
+}
+
+model ClientSubscription {
+  id         String           @id @default(cuid())
+  legacyId   String?          @unique
+  client     Client           @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId   String
+  plan       SubscriptionPlan @relation(fields: [planId], references: [id])
+  planId     String
+  pricePaid  Decimal          @db.Decimal(10, 2)
+  validFrom  DateTime         @db.Date
+  validTo    DateTime?        @db.Date
+  active     Boolean          @default(true)
+  usages     Json?            // [{serviceId, usedAt, saleId}]
+  createdAt  DateTime         @default(now())
+}
+
+model CreditMovement {
+  id        String   @id @default(cuid())
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId  String
+  amount    Decimal  @db.Decimal(10, 2) // + accredito / - addebito
+  kind      String   // prepagato | gift_card | sospeso
+  note      String?
+  createdAt DateTime @default(now())
+}
+
+model PointsMovement {
+  id        String   @id @default(cuid())
+  client    Client   @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId  String
+  points    Int
+  note      String?
+  createdAt DateTime @default(now())
+}
+
+model Voucher {
+  id            String   @id @default(cuid())
+  legacyId      String?  @unique
+  title         String
+  text          String?
+  buttonText    String?
+  durationDays  Int?
+  validFrom     DateTime? @db.Date
+  validTo       DateTime? @db.Date
+  active        Boolean  @default(true)
+  assignments   VoucherAssignment[]
+}
+
+model VoucherAssignment {
+  id         String    @id @default(cuid())
+  voucher    Voucher   @relation(fields: [voucherId], references: [id], onDelete: Cascade)
+  voucherId  String
+  client     Client    @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  clientId   String
+  code       String    @unique @default(cuid())
+  assignedAt DateTime  @default(now())
+  expiresAt  DateTime?
+  redeemedAt DateTime?
+}
+
+// ───────────────────────── Messaggi / WhatsApp ─────────────────────────
+
+enum MessageChannel {
+  WHATSAPP
+  SMS
+  EMAIL
+}
+
+enum MessageStatus {
+  IN_CODA
+  INVIATO
+  CONSEGNATO
+  LETTO
+  ERRORE
+  ANNULLATO
+}
+
+enum AutomationTrigger {
+  PROMEMORIA_APPUNTAMENTO
+  CONFERMA_PRENOTAZIONE
+  BENVENUTO
+  COMPLEANNO
+  POST_VISITA
+  RECUPERO_ASSENTI
+  RECENSIONE
+  SCADENZA_ABBONAMENTO
+  PROMEMORIA_RITORNO
+}
+
+model MessageTemplate {
+  id        String         @id @default(cuid())
+  name      String
+  channel   MessageChannel @default(WHATSAPP)
+  body      String         // usa {{nome}}, {{cognome}}, {{data}}, {{ora}}, {{operatore}}, {{servizi}}, {{salone}}
+  metaTemplateName String? // nome template approvato su Meta (se usato)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+  automations Automation[]
+}
+
+model Automation {
+  id            String            @id @default(cuid())
+  trigger       AutomationTrigger @unique
+  active        Boolean           @default(false)
+  channel       MessageChannel    @default(WHATSAPP)
+  template      MessageTemplate?  @relation(fields: [templateId], references: [id])
+  templateId    String?
+  offsetMinutes Int               @default(0)   // es. -1440 = 24h prima dell'appuntamento
+  sendHour      Int?              // per compleanno/recupero: ora di invio
+  daysThreshold Int?              // per recupero assenti: giorni
+  skipIfAppointment Boolean       @default(true)
+  updatedAt     DateTime          @updatedAt
+}
+
+model MessageLog {
+  id            String         @id @default(cuid())
+  client        Client?        @relation(fields: [clientId], references: [id])
+  clientId      String?
+  to            String
+  channel       MessageChannel
+  trigger       AutomationTrigger?
+  body          String
+  status        MessageStatus  @default(IN_CODA)
+  providerId    String?
+  error         String?
+  scheduledFor  DateTime?
+  sentAt        DateTime?
+  relatedEntity String?        // es. appointment:<id>
+  createdAt     DateTime       @default(now())
+
+  @@index([status, scheduledFor])
+  @@index([clientId])
+  @@index([relatedEntity])
+}
+
+// ───────────────────────── CRM / Lead ─────────────────────────
+
+enum CrmProvider {
+  WEBHOOK
+  HUBSPOT
+  BREVO
+  MAILCHIMP
+  ZOHO
+  GOOGLE_SHEETS
+}
+
+model CrmIntegration {
+  id        String      @id @default(cuid())
+  name      String
+  provider  CrmProvider
+  active    Boolean     @default(false)
+  config    Json        // url, listId, mapping... (i token vanno in variabili d'ambiente o cifrati)
+  events    String[]    @default([]) // client.created, client.updated, appointment.created, sale.completed
+  lastSyncAt DateTime?
+  logs      CrmSyncLog[]
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+}
+
+model CrmSyncLog {
+  id            String         @id @default(cuid())
+  integration   CrmIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  integrationId String
+  event         String
+  entityId      String?
+  ok            Boolean
+  response      String?
+  createdAt     DateTime       @default(now())
+}
+
+model Lead {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String?
+  email     String?
+  source    String?
+  status    String   @default("nuovo") // nuovo | contattato | convertito | perso
+  notes     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+// ───────────────────────── Google Calendar ─────────────────────────
+
+model GoogleCalendarConfig {
+  id           String    @id @default("default")
+  accountEmail String?   // es. titanioappia@gmail.com
+  calendarId   String    @default("primary")
+  accessToken  String?
+  refreshToken String?
+  expiresAt    DateTime?
+  active       Boolean   @default(false)
+  lastSyncAt   DateTime?
+  lastError    String?
+  updatedAt    DateTime  @updatedAt
+}

@@ -1,36 +1,73 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Titanio Gestionale
 
-## Getting Started
+Gestionale per Titanio Parrucchieri (Roma): agenda, clienti, cassa, prodotti, spese, statistiche, marketing WhatsApp, integrazioni CRM e Google Calendar.
+Sostituisce WeGest (i-salon) con tutti i dati storici migrati.
 
-First, run the development server:
+## Stack
+
+- Next.js 16 (App Router, Turbopack) · React 19 · TypeScript · Tailwind 4
+- Prisma 7 + PostgreSQL
+- Autenticazione a cookie firmato (JWT), ruoli `ADMIN` e `STAFF`
+- WhatsApp: Twilio (provider predefinito) o Meta Cloud API diretta, con modalità `log` per i test
+- Cron Vercel ogni 10 minuti per i messaggi automatici (`/api/cron/messaggi`)
+
+## Ruoli
+
+| | Admin | Dipendente |
+|---|---|---|
+| Agenda, clienti, cassa, prodotti, marketing | ✔ | ✔ |
+| Pagamenti in contanti (cassa, storico, scheda cliente, dashboard) | ✔ | nascosti ovunque |
+| Spese, statistiche, corrispettivi, impostazioni | ✔ | ✘ |
+
+## Avvio locale
 
 ```bash
+cp .env.example .env        # compila DATABASE_URL e AUTH_SECRET
+npm install
+npx prisma migrate deploy
+npx prisma generate
+npx tsx prisma/seed.ts      # salone, utenti admin/staff, modelli WhatsApp
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Accessi iniziali (cambiarli da Impostazioni → Operatori e accessi):
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+- admin@titanioparrucchieri.it / `Titanio2026!`
+- staff@titanioparrucchieri.it / `Salone2026!`
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Migrazione dati da WeGest
 
-## Learn More
+I dati esportati da WeGest stanno in `migration-data/` (cartella **non versionata**, contiene dati personali dei clienti).
 
-To learn more about Next.js, take a look at the following resources:
+```bash
+npx tsx scripts/import-wegest.ts              # tutto
+npx tsx scripts/import-wegest.ts --only=base  # solo anagrafiche (servizi, prodotti, operatori…)
+```
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+L'import è idempotente (usa `legacyId`): si può rilanciare senza duplicare.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Deploy su Vercel
 
-## Deploy on Vercel
+1. Collegare il repository GitHub al progetto Vercel.
+2. Creare un database Postgres (Neon / Vercel Postgres / Supabase) e impostare `DATABASE_URL`.
+3. Variabili d'ambiente (Settings → Environment Variables): vedi `.env.example`.
+   - `AUTH_SECRET`: stringa casuale lunga
+   - `CRON_SECRET`: stringa casuale (protegge il cron)
+   - `APP_URL`: es. `https://gestionale.titanioparrucchieri.it`
+   - WhatsApp (Twilio): `WHATSAPP_PROVIDER=twilio`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_WHATSAPP_FROM`
+   - Google Calendar: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (redirect URI `APP_URL/api/google/callback`)
+4. Build command: `prisma generate && prisma migrate deploy && next build` (già impostato in `package.json` come `vercel-build`).
+5. Dopo il primo deploy eseguire una volta il seed e l'import dei dati puntando `DATABASE_URL` al database di produzione.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Struttura
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```
+prisma/schema.prisma        modello dati completo
+prisma/seed.ts              dati iniziali
+scripts/import-wegest.ts    importatore WeGest → Postgres
+src/lib/money.ts            regola "contanti invisibili allo staff"
+src/lib/messaging/          WhatsApp + automazioni
+src/lib/google-calendar.ts  sincronizzazione agenda ↔ Google Calendar
+src/lib/crm.ts              webhook / HubSpot / Brevo / Mailchimp / Zoho / Sheets
+src/app/(app)/...           pagine del gestionale
+```

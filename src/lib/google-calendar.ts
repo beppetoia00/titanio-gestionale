@@ -1,0 +1,138 @@
+import { prisma } from "./db";
+
+/**
+ * Sincronizzazione agenda → Google Calendar (account del salone, es. titanioappia@gmail.com).
+ * OAuth 2.0: /api/google/connect avvia il flusso, /api/google/callback salva i token.
+ * Variabili: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, APP_URL.
+ */
+const SCOPE = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.readonly";
+
+export function googleAuthUrl(state: string) {
+  const p = new URLSearchParams({
+    client_id: process.env.GOOGLE_CLIENT_ID ?? "",
+    redirect_uri: `${process.env.APP_URL ?? ""}/api/google/callback`,
+    response_type: "code",
+    access_type: "offline",
+    prompt: "consent",
+    scope: SCOPE,
+    state,
+    login_hint: "titanioappia@gmail.com",
+  });
+  return `https://accounts.google.com/o/oauth2/v2/auth?${p}`;
+}
+
+export async function exchangeCode(code: string) {
+  const r = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      code,
+      client_id: process.env.GOOGLE_CLIENT_ID ?? "",
+      client_secret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+      redirect_uri: `${process.env.APP_URL ?? ""}/api/google/callback`,
+      grant_type: "authorization_code",
+    }),
+  });
+  const j = (await r.json()) as { access_token: string; refresh_token?: string; expires_in: number; error?: string };
+  if (!r.ok) throw new Error(j.error ?? "token error");
+  const me = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", { headers: { authorization: `Bearer ${j.access_token}` } })
+    .then((x) => x.json() as Promise<{ email?: string }>)
+    .catch(() => ({ email: undefined }));
+  const prev = await prisma.googleCalendarConfig.findUnique({ where: { id: "default" } });
+  await prisma.googleCalendarConfig.upsert({
+    where: { id: "default" },
+    update: {
+      accessToken: j.access_token,
+      refreshToken: j.refresh_token ?? prev?.refreshToken,
+      expiresAt: new Date(Date.now() + j.expires_in * 1000),
+      accountEmail: me.email ?? prev?.accountEmail,
+      active: true,
+      lastError: null,
+    },
+    create: {
+      id: "default",
+      accessToken: j.access_token,
+      refreshToken: j.refresh_token,
+      expiresAt: new Date(Date.now() + j.expires_in * 1000),
+      accountEmail: me.email,
+      active: true,
+    },
+  });
+}
+
+async function accessToken() {
+  const cfg = await prisma.googleCalendarConfig.findUnique({ where: { id: "default" } });
+  if (!cfg?.active || !cfg.refreshToken) return null;
+  if (cfg.accessToken && cfg.expiresAt && cfg.expiresAt.getTime() > Date.now() + 60_000) return { token: cfg.accessToken, cfg };
+  const r = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      refresh_token: cfg.refreshToken,
+      client_id: process.env.GOOGLE_CLIENT_ID ?? "",
+      client_secret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+      grant_type: "refresh_token",
+    }),
+  });
+  const j = (await r.json()) as { access_token?: string; expires_in?: number; error?: string };
+  if (!j.access_token) {
+    await prisma.googleCalendarConfig.update({ where: { id: "default" }, data: { lastError: j.error ?? "refresh failed" } });
+    return null;
+  }
+  await prisma.googleCalendarConfig.update({
+    where: { id: "default" },
+    data: { accessToken: j.access_token, expiresAt: new Date(Date.now() + (j.expires_in ?? 3600) * 1000) },
+  });
+  return { token: j.access_token, cfg };
+}
+
+export async function syncAppointmentToGoogle(appointmentId: string) {
+  const auth = await accessToken();
+  if (!auth) return;
+  const a = await prisma.appointment.findUnique({
+    where: { id: appointmentId },
+    include: { client: true, operator: true, services: true },
+  });
+  if (!a) return;
+  if (a.status === "ANNULLATO") return deleteGoogleEvent(appointmentId);
+  const who = a.client ? `${cap(a.client.lastName)} ${cap(a.client.firstName)}` : a.clientName ?? "Cliente";
+  const body = {
+    summary: `${who} · ${a.services.map((s) => s.name).join(", ")}`,
+    description: [a.operator && `Operatore: ${a.operator.name}`, a.client?.mobile && `Tel: ${a.client.mobilePrefix}${a.client.mobile}`, a.notes]
+      .filter(Boolean)
+      .join("\n"),
+    start: { dateTime: a.startAt.toISOString(), timeZone: "Europe/Rome" },
+    end: { dateTime: a.endAt.toISOString(), timeZone: "Europe/Rome" },
+    extendedProperties: { private: { titanioId: a.id } },
+  };
+  const cal = encodeURIComponent(auth.cfg.calendarId);
+  const url = a.googleEventId
+    ? `https://www.googleapis.com/calendar/v3/calendars/${cal}/events/${a.googleEventId}`
+    : `https://www.googleapis.com/calendar/v3/calendars/${cal}/events`;
+  const r = await fetch(url, {
+    method: a.googleEventId ? "PATCH" : "POST",
+    headers: { authorization: `Bearer ${auth.token}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const j = (await r.json()) as { id?: string; error?: { message: string } };
+  if (!r.ok) {
+    await prisma.googleCalendarConfig.update({ where: { id: "default" }, data: { lastError: j.error?.message ?? `HTTP ${r.status}` } });
+    return;
+  }
+  await prisma.appointment.update({ where: { id: a.id }, data: { googleEventId: j.id } });
+  await prisma.googleCalendarConfig.update({ where: { id: "default" }, data: { lastSyncAt: new Date(), lastError: null } });
+}
+
+export async function deleteGoogleEvent(appointmentId: string) {
+  const auth = await accessToken();
+  if (!auth) return;
+  const a = await prisma.appointment.findUnique({ where: { id: appointmentId } });
+  if (!a?.googleEventId) return;
+  await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(auth.cfg.calendarId)}/events/${a.googleEventId}`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${auth.token}` },
+  });
+  await prisma.appointment.update({ where: { id: appointmentId }, data: { googleEventId: null } });
+}
+
+const cap = (s: string) => s.replace(/\b\w/g, (m) => m.toUpperCase());

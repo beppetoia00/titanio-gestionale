@@ -1,0 +1,76 @@
+/**
+ * Provider WhatsApp intercambiabili.
+ *  - "meta":   WhatsApp Business Cloud API (consigliato, ufficiale Meta)
+ *  - "twilio": Twilio WhatsApp
+ *  - "log":    non invia, registra soltanto (sviluppo / test)
+ */
+export type SendResult = { ok: boolean; providerId?: string; error?: string };
+
+export function normalizePhone(raw: string, prefix = "+39") {
+  let p = raw.replace(/[^\d+]/g, "");
+  if (p.startsWith("00")) p = "+" + p.slice(2);
+  if (!p.startsWith("+")) p = prefix + p.replace(/^0+/, "");
+  return p;
+}
+
+export async function sendWhatsApp(to: string, body: string, opts?: { templateName?: string; params?: string[] }): Promise<SendResult> {
+  const provider = process.env.WHATSAPP_PROVIDER ?? "log";
+  const phone = normalizePhone(to);
+  try {
+    if (provider === "meta") {
+      const id = process.env.WHATSAPP_PHONE_NUMBER_ID;
+      const token = process.env.WHATSAPP_ACCESS_TOKEN;
+      if (!id || !token) return { ok: false, error: "Meta Cloud API non configurata" };
+      const payload = opts?.templateName
+        ? {
+            messaging_product: "whatsapp",
+            to: phone.replace("+", ""),
+            type: "template",
+            template: {
+              name: opts.templateName,
+              language: { code: "it" },
+              components: opts.params?.length
+                ? [{ type: "body", parameters: opts.params.map((t) => ({ type: "text", text: t })) }]
+                : undefined,
+            },
+          }
+        : { messaging_product: "whatsapp", to: phone.replace("+", ""), type: "text", text: { body } };
+      const r = await fetch(`https://graph.facebook.com/v21.0/${id}/messages`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const j = (await r.json()) as { messages?: { id: string }[]; error?: { message: string } };
+      if (!r.ok) return { ok: false, error: j.error?.message ?? `HTTP ${r.status}` };
+      return { ok: true, providerId: j.messages?.[0]?.id };
+    }
+    if (provider === "twilio") {
+      const sid = process.env.TWILIO_ACCOUNT_SID;
+      const tok = process.env.TWILIO_AUTH_TOKEN;
+      const from = process.env.TWILIO_WHATSAPP_FROM;
+      if (!sid || !tok || !from) return { ok: false, error: "Twilio non configurato (TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_WHATSAPP_FROM)" };
+      const fromAddr: Record<string, string> = from.startsWith("MG") ? { MessagingServiceSid: from } : { From: `whatsapp:${from.replace(/^whatsapp:/, "")}` };
+      // Fuori dalla finestra di 24h WhatsApp accetta solo template approvati: su Twilio sono i "Content Template" (SID HX…)
+      const form = new URLSearchParams({ ...fromAddr, To: `whatsapp:${phone}` });
+      if (opts?.templateName?.startsWith("HX")) {
+        form.set("ContentSid", opts.templateName);
+        if (opts.params?.length) form.set("ContentVariables", JSON.stringify(Object.fromEntries(opts.params.map((v, i) => [String(i + 1), v]))));
+      } else form.set("Body", body);
+      const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+        method: "POST",
+        headers: { authorization: "Basic " + Buffer.from(`${sid}:${tok}`).toString("base64") },
+        body: form,
+      });
+      const j = (await r.json()) as { sid?: string; message?: string };
+      if (!r.ok) return { ok: false, error: j.message ?? `HTTP ${r.status}` };
+      return { ok: true, providerId: j.sid };
+    }
+    console.log(`[whatsapp:log] → ${phone}: ${body}`);
+    return { ok: true, providerId: "log-" + Date.now() };
+  } catch (e) {
+    return { ok: false, error: String(e) };
+  }
+}
+
+export const waLink = (to: string, text?: string) =>
+  `https://wa.me/${normalizePhone(to).replace("+", "")}${text ? `?text=${encodeURIComponent(text)}` : ""}`;

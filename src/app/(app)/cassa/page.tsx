@@ -1,0 +1,83 @@
+import Link from "next/link";
+import { startOfDay } from "date-fns";
+import { prisma } from "@/lib/db";
+import { requireSession } from "@/lib/auth";
+import { Cassa } from "@/components/cassa/Cassa";
+import { num } from "@/lib/money";
+
+export const dynamic = "force-dynamic";
+
+export default async function CassaPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ cliente?: string; appuntamento?: string }>;
+}) {
+  const session = await requireSession();
+  const { cliente, appuntamento } = await searchParams;
+
+  const [operators, services, products, inProgress, client, appointment, suspended] = await Promise.all([
+    prisma.operator.findMany({ where: { active: true, showInCassa: true }, orderBy: { sortOrder: "asc" } }),
+    prisma.service.findMany({ where: { active: true, showInCassa: true }, include: { category: true }, orderBy: [{ category: { name: "asc" } }, { name: "asc" }] }),
+    prisma.product.findMany({ where: { active: true, showInCassa: true }, include: { category: true }, orderBy: { name: "asc" } }),
+    prisma.appointment.findMany({
+      where: { status: { in: ["IN_LAVORAZIONE", "CONFERMATO", "PRENOTATO"] }, startAt: { gte: startOfDay(new Date()) }, sale: null },
+      include: { client: true, services: true, operator: true },
+      orderBy: { startAt: "asc" },
+    }),
+    cliente ? prisma.client.findUnique({ where: { id: cliente }, include: { creditMovements: true, subscriptions: { where: { active: true }, include: { plan: { include: { services: true } } } } } }) : null,
+    appuntamento ? prisma.appointment.findUnique({ where: { id: appuntamento }, include: { client: { include: { creditMovements: true, subscriptions: { where: { active: true }, include: { plan: { include: { services: true } } } } } }, services: true } }) : null,
+    cliente ? prisma.sale.findMany({ where: { clientId: cliente, status: "SOSPESO" }, select: { suspended: true } }) : [],
+  ]);
+
+  const c = client ?? appointment?.client ?? null;
+  const credit = c ? c.creditMovements.reduce((a, m) => a + num(m.amount), 0) : 0;
+  const susp = suspended.reduce((a, s) => a + num(s.suspended), 0);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h1 className="text-4xl">Cassa</h1>
+        <div className="flex gap-2">
+          <Link href="/cassa/storico" className="btn-outline">
+            Documenti emessi
+          </Link>
+          {session.role === "ADMIN" && (
+            <Link href="/cassa/corrispettivi" className="btn-outline">
+              Corrispettivi giornalieri
+            </Link>
+          )}
+        </div>
+      </div>
+      <Cassa
+        role={session.role}
+        operators={operators.map((o) => ({ id: o.id, name: o.name }))}
+        services={services.map((s) => ({ id: s.id, name: s.name, price: Number(s.price), category: s.category?.name ?? "Altro", points: s.pointsEnabled }))}
+        products={products.map((p) => ({ id: p.id, name: p.name, price: Number(p.salePrice), category: p.category?.name ?? "Prodotti", stock: p.stock, barcode: p.barcode }))}
+        inProgress={inProgress.map((a) => ({
+          id: a.id,
+          clientId: a.clientId,
+          clientName: a.client ? `${a.client.lastName} ${a.client.firstName}` : a.clientName ?? "",
+          operatorId: a.operatorId,
+          time: a.startAt.toISOString(),
+          status: a.status,
+          services: a.services.map((s) => ({ id: s.serviceId, name: s.name, price: s.price ? Number(s.price) : 0 })),
+        }))}
+        initial={
+          c
+            ? {
+                clientId: c.id,
+                clientName: `${c.lastName} ${c.firstName}`,
+                credit,
+                suspended: susp,
+                subscriptions: c.subscriptions.map((s) => ({ id: s.id, name: s.plan.name, serviceIds: s.plan.services.map((x) => x.serviceId) })),
+                appointmentId: appointment?.id ?? null,
+                operatorId: appointment?.operatorId ?? null,
+                services: appointment?.services.map((s) => ({ id: s.serviceId, name: s.name, price: s.price ? Number(s.price) : 0 })) ?? [],
+                showNote: c.showNoteInCassa ? c.notes : null,
+              }
+            : null
+        }
+      />
+    </div>
+  );
+}

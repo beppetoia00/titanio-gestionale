@@ -1,0 +1,65 @@
+"use client";
+
+import Link from "next/link";
+import Image from "next/image";
+import { usePathname } from "next/navigation";
+import {
+  LayoutDashboard,
+  Users,
+  Receipt,
+  Megaphone,
+  BarChart3,
+  CalendarDays,
+  Wallet,
+  Package,
+  Settings,
+  LogOut,
+  MessageCircle,
+} from "lucide-react";
+
+const items = [
+  { href: "/", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/agenda", label: "Agenda", icon: CalendarDays },
+  { href: "/clienti", label: "Clienti", icon: Users },
+  { href: "/cassa", label: "Cassa", icon: Receipt },
+  { href: "/prodotti", label: "Prodotti", icon: Package },
+  { href: "/marketing", label: "Marketing", icon: Megaphone },
+  { href: "/messaggi", label: "WhatsApp", icon: MessageCircle },
+  { href: "/spese", label: "Spese", icon: Wallet, admin: true },
+  { href: "/statistiche", label: "Statistiche", icon: BarChart3, admin: true },
+  { href: "/impostazioni", label: "Impostazioni", icon: Settings, admin: true },
+];
+
+export function Sidebar({ name, role }: { name: string; role: "ADMIN" | "STAFF" }) {
+  const path = usePathname();
+  return (
+    <aside className="no-print flex h-screen w-64 shrink-0 flex-col bg-black text-white">
+      <div className="px-6 pb-4 pt-7">
+        <Image src="/logo-titanio.svg" alt="Titanio" width={190} height={47} priority />
+        <p className="mt-2 text-[10px] uppercase tracking-[0.3em] text-gold">Gestionale</p>
+      </div>
+      <nav className="flex-1 space-y-1 overflow-y-auto px-3">
+        {items
+          .filter((i) => !i.admin || role === "ADMIN")
+          .map(({ href, label, icon: Icon }) => {
+            const active = href === "/" ? path === "/" : path.startsWith(href);
+            return (
+              <Link key={href} href={href} className={`nav-link ${active ? "nav-link-active" : ""}`}>
+                <Icon size={18} strokeWidth={1.75} />
+                {label}
+              </Link>
+            );
+          })}
+      </nav>
+      <div className="border-t border-white/10 px-5 py-4 text-sm">
+        <p className="font-medium">{name}</p>
+        <p className="text-xs text-sand/60">{role === "ADMIN" ? "Amministratore" : "Dipendente"}</p>
+        <form action="/api/auth/logout" method="post" className="mt-3">
+          <button className="flex items-center gap-2 text-xs text-sand/70 hover:text-white">
+            <LogOut size={14} /> Esci
+          </button>
+        </form>
+      </div>
+    </aside>
+  );
+}

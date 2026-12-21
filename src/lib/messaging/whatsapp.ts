@@ -63,8 +63,8 @@ export async function sendWhatsApp(to: string, body: string, opts?: { templateNa
         headers: { authorization: "Basic " + Buffer.from(`${sid}:${tok}`).toString("base64") },
         body: form,
       });
-      const j = (await r.json()) as { sid?: string; message?: string };
-      if (!r.ok) return { ok: false, error: j.message ?? `HTTP ${r.status}` };
+      const j = (await r.json()) as { sid?: string; message?: string; code?: number };
+      if (!r.ok) return { ok: false, error: twilioErrorIt(j.code, j.message) ?? `HTTP ${r.status}` };
       return { ok: true, providerId: j.sid };
     }
     console.log(`[whatsapp:log] → ${phone}: ${body}`);
@@ -72,6 +72,17 @@ export async function sendWhatsApp(to: string, body: string, opts?: { templateNa
   } catch (e) {
     return { ok: false, error: String(e) };
   }
+}
+
+/** Messaggi d'errore Twilio più frequenti, in italiano. */
+function twilioErrorIt(code: number | undefined, message: string | undefined) {
+  if (!message) return undefined;
+  if (code === 20003 || /compliance profile is not approved/i.test(message)) return "Twilio sta ancora verificando il profilo aziendale del salone (Trust Hub): gli invii si sbloccano automaticamente all'approvazione. Riprova più tardi dallo Storico.";
+  if (code === 63016) return "Fuori dalla finestra di 24 ore: la cliente deve prima scriverti, oppure usa un modello approvato (promemoria, auguri).";
+  if (code === 63024 || code === 63003) return "Numero non raggiungibile su WhatsApp.";
+  if (code === 21211 || code === 21614) return "Numero di telefono non valido.";
+  if (code === 63049) return "La cliente ha bloccato i messaggi commerciali o il numero del salone.";
+  return `${message}${code ? ` (Twilio ${code})` : ""}`;
 }
 
 export const waLink = (to: string, text?: string) =>

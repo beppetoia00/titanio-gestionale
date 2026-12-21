@@ -132,6 +132,38 @@ export async function moveAppointment(id: string, startAt: string, operatorId?: 
   return { ok: true };
 }
 
+/**
+ * Ridimensiona col mouse un servizio dell'appuntamento (come la "tendina" di WeGest):
+ *  - kind "work": cambia i minuti di lavoro dell'operatrice (la posa resta uguale);
+ *  - kind "posa": cambia i minuti di posa (il lavoro resta uguale).
+ * I servizi successivi slittano di conseguenza; l'orario di fine viene ricalcolato.
+ */
+export async function resizeAppointmentService(id: string, index: number, kind: "work" | "posa", minutes: number, force = false): Promise<{ ok: true } | { error: string; conflict?: boolean }> {
+  await requireSession();
+  const a = await prisma.appointment.findUniqueOrThrow({ where: { id }, include: { services: { orderBy: { sortOrder: "asc" } } } });
+  const svc = a.services[index];
+  if (!svc) return { error: "Servizio non trovato." };
+  const snap = Math.max(0, Math.round(minutes / 5) * 5);
+  const work0 = Math.min(svc.operatorMin ?? svc.durationMin, svc.durationMin);
+  const posa0 = svc.durationMin - work0;
+  const work = kind === "work" ? Math.max(5, snap) : work0;
+  const posa = kind === "posa" ? snap : posa0;
+  const next = a.services.map((x, i) => (i === index ? { ...x, durationMin: work + posa, operatorMin: work } : x));
+  const total = next.reduce((t, x) => t + x.durationMin, 0);
+  const endAt = addMinutes(a.startAt, Math.max(5, total));
+  if (!force && a.operatorId) {
+    const conflict = await findConflict(a.operatorId, a.startAt, endAt, busySegments(a.startAt, next), id);
+    if (conflict) return { error: conflict, conflict: true };
+  }
+  await prisma.$transaction([
+    prisma.appointmentService.update({ where: { id: svc.id }, data: { durationMin: work + posa, operatorMin: work } }),
+    prisma.appointment.update({ where: { id }, data: { endAt } }),
+  ]);
+  await syncAppointmentToGoogle(id).catch(() => null);
+  revalidatePath("/agenda");
+  return { ok: true };
+}
+
 export async function setAppointmentStatus(id: string, status: AppointmentStatus) {
   await requireSession();
   await prisma.appointment.update({ where: { id }, data: { status } });

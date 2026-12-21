@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { addDays, addMonths, differenceInCalendarDays, endOfMonth, format, isSameDay, isSameMonth, isToday, startOfMonth, startOfWeek, subMonths } from "date-fns";
 import { it } from "date-fns/locale";
 
@@ -13,7 +13,8 @@ const LETTERS = ["D", "L", "M", "M", "G", "V", "S"];
  * con separatore di settimana, etichetta del mese al cambio mese, giorno selezionato evidenziato
  * e giorni di chiusura attenuati.
  */
-export function DateStrip({ day, openingHours, onPick }: { day: Date; openingHours: Hours; onPick: (d: Date) => void }) {
+export function DateStrip({ day, openingHours, onPick, dragging, onDropDay }: { day: Date; openingHours: Hours; onPick: (d: Date) => void; dragging?: boolean; onDropDay?: (d: Date) => void }) {
+  const [over, setOver] = useState<string | null>(null);
   const today = useMemo(() => new Date(), []);
   const months = useMemo(() => Array.from({ length: 12 }, (_, i) => addMonths(startOfMonth(subMonths(today, 1)), i)), [today]);
   const days = useMemo(() => {
@@ -73,7 +74,18 @@ export function DateStrip({ day, openingHours, onPick }: { day: Date; openingHou
               <button
                 data-d={format(d, "yyyy-MM-dd")}
                 onClick={() => onPick(d)}
-                className={`flex w-12 flex-col items-center gap-1 py-1.5 sm:w-14 ${monday && !firstOfMonth ? "border-l border-sand/60" : ""} ${off ? "text-sand" : "text-stone"}`}
+                onDragOver={(e) => {
+                  if (!dragging) return;
+                  e.preventDefault();
+                  setOver(d.toISOString());
+                }}
+                onDragLeave={() => setOver(null)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setOver(null);
+                  onDropDay?.(d);
+                }}
+                className={`flex w-12 flex-col items-center gap-1 py-1.5 sm:w-14 ${monday && !firstOfMonth ? "border-l border-sand/60" : ""} ${off ? "text-sand" : "text-stone"} ${dragging ? "outline-dashed outline-1 -outline-offset-2 outline-gold/60" : ""} ${over === d.toISOString() ? "bg-gold/30" : ""}`}
                 title={format(d, "EEEE d MMMM yyyy", { locale: it })}
                 aria-current={sel ? "date" : undefined}
               >

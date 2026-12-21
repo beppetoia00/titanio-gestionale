@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useState, useTransition } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { addDays, format, parseISO, setHours, setMinutes, differenceInMinutes, isToday } from "date-fns";
 import { it } from "date-fns/locale";
@@ -8,7 +8,7 @@ import { ChevronLeft, ChevronRight, Plus, X, Printer } from "lucide-react";
 import { ClientSearch } from "@/components/ClientSearch";
 import { DateStrip } from "@/components/agenda/DateStrip";
 import { AppointmentSearch } from "@/components/agenda/AppointmentSearch";
-import { saveAppointment, moveAppointment, setAppointmentStatus, deleteAppointment } from "@/lib/actions/agenda";
+import { saveAppointment, moveAppointment, setAppointmentStatus, deleteAppointment, resizeAppointmentService } from "@/lib/actions/agenda";
 import type { AppointmentStatus } from "@/generated/prisma/client";
 
 type Hours = Record<string, { stato: string; f1?: { inizio: string; fine: string }; f2?: { inizio: string; fine: string } }>;
@@ -44,9 +44,9 @@ const STATUS_LABEL: Record<AppointmentStatus, string> = {
 /** Segmenti di un appuntamento: per ogni servizio, minuti di lavoro (operatore impegnato) e di posa (operatore libero). */
 function segmentsOf(a: { services: { name: string; duration: number; operatorMin?: number }[] }) {
   let off = 0;
-  return a.services.map((s) => {
+  return a.services.map((s, index) => {
     const work = Math.min(s.operatorMin ?? s.duration, s.duration);
-    const seg = { name: s.name, offset: off, duration: s.duration, work, posa: s.duration - work };
+    const seg = { index, name: s.name, offset: off, duration: s.duration, work, posa: s.duration - work };
     off += s.duration;
     return seg;
   });
@@ -159,6 +159,87 @@ export function AgendaBoard(props: {
   }, [props.openId, props.appointments]);
   const [dragging, setDragging] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  // Ridimensionamento col mouse ("tendina"): lavoro o posa di un servizio. Anteprima locale finché il server non conferma.
+  type Resize = { id: string; idx: number; kind: "work" | "posa"; startY: number; work0: number; posa0: number; value: number };
+  const [resizing, setResizing] = useState<Resize | null>(null);
+  const resizingRef = useRef<Resize | null>(null);
+  useEffect(() => {
+    resizingRef.current = resizing;
+  }, [resizing]);
+  const [preview, setPreview] = useState<{ id: string; services: Appt["services"] } | null>(null);
+  const servicesOf = (a: Appt) => (preview?.id === a.id ? preview.services : a.services);
+  const beginResize = (e: React.PointerEvent, a: Appt, idx: number, kind: "work" | "posa") => {
+    e.preventDefault();
+    e.stopPropagation();
+    const svc = a.services[idx];
+    const work0 = Math.min(svc.operatorMin ?? svc.duration, svc.duration);
+    const posa0 = svc.duration - work0;
+    setResizing({ id: a.id, idx, kind, startY: e.clientY, work0, posa0, value: kind === "work" ? work0 : posa0 });
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+  };
+  useEffect(() => {
+    if (!resizing) return;
+    const a = props.appointments.find((x) => x.id === resizing.id);
+    if (!a) return;
+    const onMove = (ev: PointerEvent) => {
+      const r = resizingRef.current;
+      if (!r) return;
+      const delta = (ev.clientY - r.startY) / pxPerMin;
+      const base = r.kind === "work" ? r.work0 : r.posa0;
+      const value = Math.max(r.kind === "work" ? 5 : 0, Math.round((base + delta) / 5) * 5);
+      if (value === r.value) return;
+      setResizing({ ...r, value });
+      const work = r.kind === "work" ? value : r.work0;
+      const posa = r.kind === "posa" ? value : r.posa0;
+      setPreview({ id: a.id, services: a.services.map((x, i) => (i === r.idx ? { ...x, duration: work + posa, operatorMin: work } : x)) });
+    };
+    const onUp = () => {
+      const r = resizingRef.current;
+      setResizing(null);
+      if (!r) return;
+      const base = r.kind === "work" ? r.work0 : r.posa0;
+      if (r.value === base) {
+        setPreview(null);
+        return;
+      }
+      start(async () => {
+        let res = await resizeAppointmentService(r.id, r.idx, r.kind, r.value);
+        if ("error" in res && res.conflict && confirm(`${res.error}\n\nModificare comunque?`)) res = await resizeAppointmentService(r.id, r.idx, r.kind, r.value, true);
+        if ("error" in res) alert(res.error);
+        router.refresh();
+        setPreview(null);
+      });
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp, { once: true });
+    window.addEventListener("pointercancel", onUp, { once: true });
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resizing?.id, resizing?.idx, resizing?.kind]);
+
+  /** Trascinamento della card su un giorno della striscia in alto: stessa ora, altro giorno. */
+  const dropOnDay = (d: Date) => {
+    if (!dragging) return;
+    const a = props.appointments.find((x) => x.id === dragging);
+    setDragging(null);
+    if (!a) return;
+    const s = setMinutes(setHours(d, 0), romeMinutes(a.startAt));
+    const movingId = a.id;
+    start(async () => {
+      let r = await moveAppointment(movingId, s.toISOString());
+      if ("error" in r && r.conflict && confirm(`${r.error}\n\nSpostare comunque?`)) r = await moveAppointment(movingId, s.toISOString(), undefined, true);
+      if ("error" in r) {
+        alert(r.error);
+        router.refresh();
+        return;
+      }
+      go(d);
+    });
+  };
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const ops = props.operators.filter((o) => !hidden.has(o.id));
 
@@ -199,7 +280,7 @@ export function AgendaBoard(props: {
   return (
     <div className="-m-3 flex h-[calc(100dvh-53px)] flex-col sm:-m-4 sm:h-[calc(100dvh-61px)] lg:-m-6">
       {/* nastro mesi / giorni */}
-      <DateStrip day={day} openingHours={props.openingHours} onPick={go} />
+      <DateStrip day={day} openingHours={props.openingHours} onPick={go} dragging={!!dragging} onDropDay={dropOnDay} />
       {/* barra date */}
       <div className="no-print flex flex-wrap items-center gap-2 border-b border-sand/60 bg-white px-3 py-2 sm:px-4">
         <button onClick={() => go(addDays(day, -1))} className="btn-ghost px-2">
@@ -311,20 +392,29 @@ export function AgendaBoard(props: {
                 return list.map((a) => {
                   const s = parseISO(a.startAt);
                   const e = parseISO(a.endAt);
+                  const svcs = servicesOf(a);
                   const startMinutes = romeMinutes(s);
                   const top = (startMinutes - startMin) * pxPerMin;
-                  const h = Math.max(slotH, differenceInMinutes(e, s) * pxPerMin);
+                  const totalMin = svcs.length ? svcs.reduce((t, x) => t + x.duration, 0) : differenceInMinutes(e, s);
+                  const h = Math.max(slotH, totalMin * pxPerMin);
                   const done = a.status === "COMPLETATO";
                   const bg = a.blacklist ? "#000000" : done ? "#c8c8c8" : a.color ?? o.color ?? "#c9a75a";
                   const { lane, lanes: n } = lanes.get(a.id) ?? { lane: 0, lanes: 1 };
-                  const segs = segmentsOf(a);
+                  const segs = segmentsOf({ services: svcs });
                   const laneStyle = { left: `calc(${(lane / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 4px)` };
                   return (
                     <div
                       key={a.id}
-                      draggable
-                      onDragStart={() => setDragging(a.id)}
-                      className="pointer-events-none absolute"
+                      draggable={!resizing}
+                      onDragStart={(ev) => {
+                        if (resizingRef.current) {
+                          ev.preventDefault();
+                          return;
+                        }
+                        setDragging(a.id);
+                      }}
+                      onDragEnd={() => setDragging(null)}
+                      className={`pointer-events-none absolute ${resizing?.id === a.id ? "z-30" : ""}`}
                       style={{ top, height: h - 2, ...laneStyle }}
                       title={`${a.clientName}${a.isNew ? " (nuovo cliente)" : ""}${a.blacklist ? " · BLACKLIST" : ""} · ${segs.map((x) => `${x.name} ${x.duration}′${x.posa ? ` (posa ${x.posa}′)` : ""}`).join(", ")}`}
                     >
@@ -354,6 +444,22 @@ export function AgendaBoard(props: {
                                 </div>
                               ))}
                               {ci === 0 && a.status === "IN_LAVORAZIONE" && <span className="absolute right-1 top-1 h-2 w-2 animate-pulse rounded-full bg-white" />}
+                              {/* maniglie "tendina": trascina il bordo inferiore di ogni servizio per cambiare i minuti di lavoro */}
+                              {card.segs.map((x) => (
+                                <div
+                                  key={`h${x.index}`}
+                                  className="agenda-handle absolute left-0 right-0"
+                                  style={{ top: (x.offset - card.offset + x.work) * pxPerMin - 7 }}
+                                  title={`${x.name}: trascina per cambiare i minuti di lavoro (ora ${x.work}′)`}
+                                  onPointerDown={(ev) => beginResize(ev, a, x.index, "work")}
+                                  onClick={(ev) => ev.stopPropagation()}
+                                />
+                              ))}
+                              {resizing?.id === a.id && card.segs.some((x) => x.index === resizing.idx) && (
+                                <span className="pointer-events-none absolute bottom-0.5 right-1 rounded bg-black/70 px-1 text-[10px] font-semibold text-white">
+                                  {resizing.kind === "work" ? `lavoro ${resizing.value}′` : `posa ${resizing.value}′`}
+                                </span>
+                              )}
                             </div>
                             {card.posa > 0 && (
                               <div
@@ -366,6 +472,13 @@ export function AgendaBoard(props: {
                                 }}
                               >
                                 {card.posa * pxPerMin >= 16 && <span>posa {card.posa}′</span>}
+                                {/* maniglia: trascina il bordo inferiore della posa per allungarla o accorciarla */}
+                                <div
+                                  className="agenda-handle absolute bottom-0 left-0 right-0"
+                                  title={`Posa: trascina per cambiare i minuti (ora ${card.posa}′)`}
+                                  onPointerDown={(ev) => beginResize(ev, a, card.segs[card.segs.length - 1].index, "posa")}
+                                  onClick={(ev) => ev.stopPropagation()}
+                                />
                               </div>
                             )}
                           </Fragment>

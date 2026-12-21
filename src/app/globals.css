@@ -180,7 +180,7 @@ h2,
 }
 /* tempo di posa dentro la scheda appuntamento: l'operatore è libero */
 .agenda-posa {
-  /* tempo di posa: blocco a tutta larghezza come gli appuntamenti (WeGest), tinta chiara del colore dell'appuntamento */
+  /* tempo di posa: blocco pieno a tutta larghezza come gli appuntamenti (WeGest), stesso colore un po' più chiaro */
   border: 1px solid;
   cursor: copy;
 }

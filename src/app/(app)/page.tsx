@@ -14,7 +14,7 @@ export default async function Dashboard() {
   const [todayAll, lastSales, absent, inProgress, monthPayments, msgQueue, birthdays] = await Promise.all([
     prisma.appointment.findMany({
       where: { startAt: { gte: startOfDay(now), lte: endOfDay(now) }, status: { notIn: ["ANNULLATO"] }, ...appointmentsWhereFor(session) },
-      include: { client: true, operator: true, services: true },
+      include: { client: true, operator: true, services: { orderBy: { sortOrder: "asc" } } },
       orderBy: { startAt: "asc" },
     }),
     prisma.sale.findMany({

@@ -30,7 +30,7 @@ export default async function CassaPage({
     prisma.product.findMany({ where: { active: true, showInCassa: true }, include: { category: true }, orderBy: { name: "asc" } }),
     prisma.appointment.findMany({
       where: { status: { in: ["IN_LAVORAZIONE", "CONFERMATO", "PRENOTATO"] }, startAt: { gte: startOfDay(new Date()) }, sale: null },
-      include: { client: true, services: true, operator: true },
+      include: { client: true, services: { orderBy: { sortOrder: "asc" } }, operator: true },
       orderBy: { startAt: "asc" },
     }),
     cliente ? prisma.client.findUnique({ where: { id: cliente }, include: { creditMovements: true, subscriptions: { where: { active: true }, include: { plan: { include: { services: true } } } } } }) : null,

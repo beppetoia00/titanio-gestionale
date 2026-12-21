@@ -61,18 +61,12 @@ function segmentsOf(a: { services: { name: string; duration: number; operatorMin
   });
 }
 
-/** Card come WeGest: i servizi contigui (senza posa tra loro) stanno nella stessa card; dopo una posa il servizio seguente apre una nuova card. */
+/**
+ * Card come WeGest: ogni servizio è sempre una scheda a sé (colore, poi piega), una sotto l'altra nella colonna,
+ * mai unite; ogni scheda si sposta da sola. Lo spazio di posa resta vuoto tra una scheda e l'altra.
+ */
 function cardsOf(segs: ReturnType<typeof segmentsOf>) {
-  const cards: { offset: number; height: number; posa: number; segs: typeof segs }[] = [];
-  for (const x of segs) {
-    const last = cards[cards.length - 1];
-    if (last && last.posa === 0) {
-      last.height += x.work;
-      last.posa = x.posa;
-      last.segs.push(x);
-    } else cards.push({ offset: x.offset, height: x.work, posa: x.posa, segs: [x] });
-  }
-  return cards;
+  return segs.map((x) => ({ offset: x.offset, height: x.work, posa: x.posa, segs: [x] }));
 }
 
 /** Righe di testo dentro una card: un servizio apre una nuova riga alla sua altezza solo se c'è spazio, altrimenti si accoda alla riga precedente. */
@@ -269,9 +263,11 @@ export function AgendaBoard(props: {
   useEffect(() => {
     if (!drag) return;
     const findTarget = (x: number, y: number): Drag["target"] => {
-      const el = document.elementFromPoint(x, y) as HTMLElement | null;
-      const cell = el?.closest<HTMLElement>("[data-op]");
+      // anche sotto un'altra scheda: tra tutti gli elementi sotto il puntatore cerchiamo la casella della griglia
+      const under = document.elementsFromPoint(x, y) as HTMLElement[];
+      const cell = under.find((e) => e.matches("[data-op][data-min]"));
       if (cell) return { op: cell.dataset.op!, min: Number(cell.dataset.min), day: cell.dataset.day ?? ymdDay };
+      const el = under[0] ?? null;
       const dayBtn = el?.closest<HTMLElement>("[data-d]");
       if (dayBtn) return { day: dayBtn.dataset.d! };
       return null;
@@ -933,6 +929,7 @@ export function AgendaBoard(props: {
               >
                 Modifica
               </button>
+
               {(["CONFERMATO", "IN_LAVORAZIONE", "COMPLETATO", "NON_PRESENTATO"] as AppointmentStatus[]).map((st) => (
                 <button
                   key={st}

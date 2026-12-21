@@ -248,7 +248,9 @@ h2,
   transition: opacity 0.15s;
 }
 .agenda-posa .agenda-handle::after {
+  /* la maniglia della posa resta sempre un po' visibile, così si trova: trascinala per allungare o accorciare il tempo di posa */
   background: currentColor;
+  opacity: 0.45;
 }
 div:hover > .agenda-handle::after,
 .agenda-handle:hover::after {

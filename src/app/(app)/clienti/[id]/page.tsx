@@ -46,7 +46,7 @@ export default async function SchedaCliente({
         include: { items: { include: { operator: true } }, payments: true },
       },
       techNotes: { orderBy: { createdAt: "desc" }, include: { type: true, operator: true } },
-      appointments: { where: appointmentsWhereFor(session), orderBy: { startAt: "desc" }, take: 60, include: { operator: true, services: true } },
+      appointments: { where: appointmentsWhereFor(session), orderBy: { startAt: "desc" }, take: 60, include: { operator: true, services: { orderBy: { sortOrder: "asc" } } } },
       pointsMovements: { orderBy: { createdAt: "desc" }, take: 50 },
       creditMovements: { orderBy: { createdAt: "desc" }, take: 50 },
       subscriptions: { include: { plan: true }, orderBy: { createdAt: "desc" } },

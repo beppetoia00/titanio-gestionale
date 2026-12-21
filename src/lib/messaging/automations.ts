@@ -11,21 +11,52 @@ export function renderTemplate(body: string, vars: Record<string, string | undef
   return body.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => vars[k] ?? "");
 }
 
+const romeYmd = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" });
+const ROME = { timeZone: "Europe/Rome" } as const;
+const fmtRome = (d: Date, pattern: string) => format(new Date(d.toLocaleString("en-US", ROME)), pattern, { locale: it });
+/** "colore" · "colore e piega" · "colore, trattamento e piega" */
+const elenco = (names: string[]) => {
+  const u = [...new Set(names)];
+  return u.length <= 1 ? u.join("") : `${u.slice(0, -1).join(", ")} e ${u[u.length - 1]}`;
+};
+
+/**
+ * Gli appuntamenti della stessa cliente nella stessa giornata (ora di Roma), in ordine di orario:
+ * se i servizi sono stati divisi in più appuntamenti (es. colore e piega spostata), il promemoria è uno solo,
+ * sull'orario del primo servizio, e nel testo elenca tutti i servizi prenotati.
+ */
+export async function sameDayAppointments(appointmentId: string) {
+  const a = await prisma.appointment.findUnique({ where: { id: appointmentId }, select: { id: true, clientId: true, startAt: true, status: true } });
+  if (!a) return [];
+  if (!a.clientId) return [a];
+  const day = romeYmd.format(a.startAt);
+  const rows = await prisma.appointment.findMany({
+    where: { clientId: a.clientId, status: { notIn: ["ANNULLATO", "NON_PRESENTATO"] }, startAt: { gte: addMinutes(a.startAt, -36 * 60), lte: addMinutes(a.startAt, 36 * 60) } },
+    select: { id: true, clientId: true, startAt: true, status: true },
+    orderBy: { startAt: "asc" },
+  });
+  const same = rows.filter((r) => romeYmd.format(r.startAt) === day);
+  return same.length ? same : [a];
+}
+
 async function varsFor(ctx: Ctx) {
   const salon = await prisma.salon.findUnique({ where: { id: "default" } });
   const vars: Record<string, string | undefined> = { salone: salon?.name ?? "Titanio" };
   let clientId = ctx.clientId;
   if (ctx.appointmentId) {
-    const a = await prisma.appointment.findUnique({
-      where: { id: ctx.appointmentId },
-      include: { client: true, operator: true, services: true },
+    const group = await sameDayAppointments(ctx.appointmentId);
+    const list = await prisma.appointment.findMany({
+      where: { id: { in: group.map((g) => g.id) } },
+      include: { client: true, operator: true, services: { orderBy: { sortOrder: "asc" } } },
+      orderBy: { startAt: "asc" },
     });
+    const a = list[0];
     if (a) {
       clientId = a.clientId ?? clientId;
-      vars.data = format(a.startAt, "EEEE d MMMM", { locale: it });
-      vars.ora = format(a.startAt, "HH:mm");
+      vars.data = fmtRome(a.startAt, "EEEE d MMMM");
+      vars.ora = fmtRome(a.startAt, "HH:mm"); // orario del primo servizio della giornata
       vars.operatore = a.operator?.name ?? "";
-      vars.servizi = a.services.map((s) => s.name).join(", ");
+      vars.servizi = elenco(list.flatMap((x) => x.services.map((s) => s.name))); // tutti i servizi prenotati quel giorno
     }
   }
   if (clientId) {
@@ -53,6 +84,25 @@ export async function enqueueAutomation(trigger: AutomationTrigger, ctx: Ctx, wh
   const client = await prisma.client.findUnique({ where: { id: clientId } });
   if (!client?.mobile || !client.whatsappOptIn || !client.active) return null;
 
+  if (trigger === "PROMEMORIA_APPUNTAMENTO" && ctx.appointmentId) {
+    // un solo promemoria per cliente e giornata: va sul primo appuntamento del giorno (gli altri vengono annullati se in coda)
+    const group = await sameDayAppointments(ctx.appointmentId);
+    const primary = group[0];
+    if (!primary) return null;
+    const keys = group.map((g) => `appointment:${g.id}`);
+    const sentAny = await prisma.messageLog.findFirst({ where: { trigger, relatedEntity: { in: keys }, status: { in: ["INVIATO", "CONSEGNATO", "LETTO"] } } });
+    if (sentAny) return sentAny; // già avvisata per questa giornata
+    const others = keys.filter((k) => k !== `appointment:${primary.id}`);
+    if (others.length) await prisma.messageLog.updateMany({ where: { trigger, relatedEntity: { in: others }, status: "IN_CODA" }, data: { status: "ANNULLATO" } });
+    ctx = { appointmentId: primary.id };
+    const queued = await prisma.messageLog.findFirst({ where: { trigger, relatedEntity: `appointment:${primary.id}`, status: "IN_CODA" } });
+    if (queued) {
+      // già in coda: aggiorna testo e orario (i servizi o l'ora del primo appuntamento possono essere cambiati)
+      const { vars: v2 } = await varsFor(ctx);
+      const when2 = auto.offsetMinutes ? addMinutes(primary.startAt, auto.offsetMinutes) : queued.scheduledFor;
+      return prisma.messageLog.update({ where: { id: queued.id }, data: { body: renderTemplate(auto.template.body, v2), scheduledFor: when2 } });
+    }
+  }
   const related = ctx.appointmentId ? `appointment:${ctx.appointmentId}` : ctx.saleId ? `sale:${ctx.saleId}` : `client:${clientId}`;
   // evita duplicati per lo stesso trigger/entità
   const dup = await prisma.messageLog.findFirst({ where: { trigger, relatedEntity: related, status: { in: ["IN_CODA", "INVIATO", "CONSEGNATO", "LETTO"] } } });
@@ -139,7 +189,9 @@ export async function flushQueue(limit = 100) {
     if (r.ok) {
       sent++;
       if (m.relatedEntity?.startsWith("appointment:") && m.trigger === "PROMEMORIA_APPUNTAMENTO") {
-        await prisma.appointment.update({ where: { id: m.relatedEntity.split(":")[1] }, data: { reminderSentAt: new Date() } });
+        // segna come avvisati tutti gli appuntamenti della cliente in quella giornata (un solo messaggio per tutti i servizi)
+        const group = await sameDayAppointments(m.relatedEntity.split(":")[1]);
+        await prisma.appointment.updateMany({ where: { id: { in: group.map((g) => g.id) } }, data: { reminderSentAt: new Date() } });
       }
     }
   }

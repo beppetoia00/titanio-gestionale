@@ -33,7 +33,7 @@ async function buildPayload(event: CrmEvent, id: string) {
     return { event, client: c && clientDto(c) };
   }
   if (event.startsWith("appointment.")) {
-    const a = await prisma.appointment.findUnique({ where: { id }, include: { client: true, operator: true, services: true } });
+    const a = await prisma.appointment.findUnique({ where: { id }, include: { client: true, operator: true, services: { orderBy: { sortOrder: "asc" } } } });
     return {
       event,
       appointment: a && {

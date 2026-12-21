@@ -29,7 +29,7 @@ export default async function AgendaPage({
     prisma.service.findMany({ where: { active: true }, include: { category: true }, orderBy: [{ category: { name: "asc" } }, { name: "asc" }] }),
     prisma.appointment.findMany({
       where: { startAt: { gte: from, lte: to }, ...(week ? { operatorId: op } : {}), ...appointmentsWhereFor(session) },
-      include: { client: { select: { id: true, firstName: true, lastName: true, mobile: true, notes: true, showNoteInCassa: true, blacklist: true } }, services: true, operator: true },
+      include: { client: { select: { id: true, firstName: true, lastName: true, mobile: true, notes: true, showNoteInCassa: true, blacklist: true } }, services: { orderBy: { sortOrder: "asc" } }, operator: true },
       orderBy: { startAt: "asc" },
     }),
     cliente ? prisma.client.findUnique({ where: { id: cliente }, select: { id: true, firstName: true, lastName: true, mobile: true } }) : null,

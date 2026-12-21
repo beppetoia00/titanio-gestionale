@@ -91,7 +91,7 @@ export async function syncAppointmentToGoogle(appointmentId: string) {
   if (!auth) return;
   const a = await prisma.appointment.findUnique({
     where: { id: appointmentId },
-    include: { client: true, operator: true, services: true },
+    include: { client: true, operator: true, services: { orderBy: { sortOrder: "asc" } } },
   });
   if (!a) return;
   if (a.status === "ANNULLATO") return deleteGoogleEvent(appointmentId);

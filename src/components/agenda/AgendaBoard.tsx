@@ -563,7 +563,7 @@ export function AgendaBoard(props: {
                             {card.posa > 0 && (
                               <div
                                 className="agenda-posa pointer-events-auto absolute left-0 right-0 flex items-start justify-end rounded-md pr-1 pt-0.5 text-[9px] font-semibold uppercase tracking-wider"
-                                style={{ top: (card.offset + card.height) * pxPerMin + 1, height: Math.max(0, card.posa * pxPerMin - 2), borderColor: bg, color: bg, background: `color-mix(in srgb, ${bg} 14%, white)` }}
+                                style={{ top: (card.offset + card.height) * pxPerMin + 1, height: Math.max(0, card.posa * pxPerMin - 2), borderColor: bg, color: bg, background: `color-mix(in srgb, ${bg} 30%, white)` }}
                                 title={`Tempo di posa (${card.posa}′): ${o.name} è libera. Clicca per prenotare un'altra cliente.`}
                                 onClick={(ev) => {
                                   ev.stopPropagation();

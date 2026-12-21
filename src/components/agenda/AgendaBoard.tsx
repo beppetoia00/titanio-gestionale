@@ -80,30 +80,33 @@ function linesOf(card: ReturnType<typeof cardsOf>[number], pxPerMin: number) {
 }
 
 /** Corsie per appuntamenti che si accavallano nella stessa colonna (es. cliente in posa + altra cliente): affiancati invece che sovrapposti. */
-function lanesFor(list: Appt[]) {
-  const sorted = [...list].sort((a, b) => a.startAt.localeCompare(b.startAt));
+/**
+ * Corsie affiancate: calcolate sulle singole card (solo il tempo di lavoro), non sull'intero appuntamento.
+ * Così "colore" e "piega" della stessa cliente restano a tutta larghezza anche se durante la posa c'è un'altra cliente;
+ * si affiancano solo le card che si sovrappongono davvero.
+ */
+function lanesFor(items: { key: string; start: number; end: number }[]) {
+  const sorted = [...items].sort((a, b) => a.start - b.start || a.end - b.end);
   const out = new Map<string, { lane: number; lanes: number }>();
-  let cluster: Appt[] = [];
+  let cluster: typeof sorted = [];
   let clusterEnd = -Infinity;
   const flush = () => {
     const laneEnd: number[] = [];
     const laneOf = new Map<string, number>();
-    for (const a of cluster) {
-      const st = new Date(a.startAt).getTime();
-      let l = laneEnd.findIndex((e) => e <= st);
+    for (const c of cluster) {
+      let l = laneEnd.findIndex((e) => e <= c.start);
       if (l === -1) l = laneEnd.length;
-      laneEnd[l] = new Date(a.endAt).getTime();
-      laneOf.set(a.id, l);
+      laneEnd[l] = c.end;
+      laneOf.set(c.key, l);
     }
-    for (const a of cluster) out.set(a.id, { lane: laneOf.get(a.id)!, lanes: laneEnd.length });
+    for (const c of cluster) out.set(c.key, { lane: laneOf.get(c.key)!, lanes: laneEnd.length });
     cluster = [];
     clusterEnd = -Infinity;
   };
-  for (const a of sorted) {
-    const st = new Date(a.startAt).getTime();
-    if (cluster.length && st >= clusterEnd) flush();
-    cluster.push(a);
-    clusterEnd = Math.max(clusterEnd, new Date(a.endAt).getTime());
+  for (const c of sorted) {
+    if (cluster.length && c.start >= clusterEnd) flush();
+    cluster.push(c);
+    clusterEnd = Math.max(clusterEnd, c.end);
   }
   if (cluster.length) flush();
   return out;
@@ -493,7 +496,14 @@ export function AgendaBoard(props: {
               {/* appuntamenti */}
               {(() => {
                 const list = byOp.get(o.id) ?? [];
-                const lanes = lanesFor(list);
+                const lanes = lanesFor(
+                  list.flatMap((a) => {
+                    const st = parseISO(a.startAt).getTime();
+                    const cards = cardsOf(segmentsOf({ services: servicesOf(a) }));
+                    if (!cards.length) return [{ key: `${a.id}:0`, start: st, end: parseISO(a.endAt).getTime() }];
+                    return cards.map((c, ci) => ({ key: `${a.id}:${ci}`, start: st + c.offset * 60_000, end: st + (c.offset + Math.max(c.height, 5)) * 60_000 }));
+                  }),
+                );
                 return list.map((a) => {
                   const s = parseISO(a.startAt);
                   const e = parseISO(a.endAt);
@@ -504,14 +514,16 @@ export function AgendaBoard(props: {
                   const h = Math.max(slotH, totalMin * pxPerMin);
                   const done = a.status === "COMPLETATO";
                   const bg = a.blacklist ? "#000000" : done ? "#c8c8c8" : a.color ?? o.color ?? "#c9a75a";
-                  const { lane, lanes: n } = lanes.get(a.id) ?? { lane: 0, lanes: 1 };
                   const segs = segmentsOf({ services: svcs });
-                  const laneStyle = { left: `calc(${(lane / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 4px)` };
+                  const laneStyleOf = (ci: number) => {
+                    const { lane, lanes: n } = lanes.get(`${a.id}:${ci}`) ?? { lane: 0, lanes: 1 };
+                    return { left: `calc(${(lane / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 4px)` };
+                  };
                   return (
                     <div
                       key={a.id}
                       className={`pointer-events-none absolute ${resizing?.id === a.id ? "z-30" : ""} ${drag?.id === a.id ? "opacity-60" : ""}`}
-                      style={{ top, height: h - 2, ...laneStyle }}
+                      style={{ top, height: h - 2, left: 0, right: 0 }}
                       title={`${a.clientName}${a.isNew ? " (nuovo cliente)" : ""}${a.blacklist ? " · BLACKLIST" : ""} · ${segs.map((x) => `${x.name} ${x.duration}′${x.posa ? ` (posa ${x.posa}′)` : ""}`).join(", ")}`}
                     >
                       {/* come WeGest: servizi contigui nella stessa card; dopo un tempo di posa (operatore libera, spazio vuoto) il servizio successivo riparte in una nuova card */}
@@ -520,8 +532,8 @@ export function AgendaBoard(props: {
                         return (
                           <Fragment key={ci}>
                             <div
-                              className={`pointer-events-auto absolute left-0 right-0 cursor-grab touch-none overflow-hidden rounded-md text-xs text-white shadow-sm transition hover:brightness-95 ${drag?.id === a.id && drag.indexes[0] === card.segs[0].index ? "opacity-40" : ""}`}
-                              style={{ top: card.offset * pxPerMin, height: cardH, background: bg }}
+                              className={`pointer-events-auto absolute cursor-grab touch-none overflow-hidden rounded-md text-xs text-white shadow-sm transition hover:brightness-95 ${drag?.id === a.id && drag.indexes[0] === card.segs[0].index ? "opacity-40" : ""}`}
+                              style={{ top: card.offset * pxPerMin, height: cardH, background: bg, ...laneStyleOf(ci) }}
                               onPointerDown={(ev) => beginPress(ev, a, card, bg)}
                               onContextMenu={(ev) => ev.preventDefault()}
                               onClick={(ev) => {
@@ -563,8 +575,8 @@ export function AgendaBoard(props: {
                             {card.posa > 0 && (
                               /* tempo di posa: nessun blocco, restano le caselle vuote della griglia (come WeGest); resta solo la maniglia invisibile in fondo per allungare/accorciare la posa */
                               <div
-                                className="agenda-posa pointer-events-none absolute left-0 right-0"
-                                style={{ top: (card.offset + card.height) * pxPerMin + 1, height: Math.max(0, card.posa * pxPerMin - 2), color: bg }}
+                                className="agenda-posa pointer-events-none absolute"
+                                style={{ top: (card.offset + card.height) * pxPerMin + 1, height: Math.max(0, card.posa * pxPerMin - 2), color: bg, ...laneStyleOf(ci) }}
                               >
                                 <div
                                   className="agenda-handle pointer-events-auto absolute bottom-0 left-0 right-0"

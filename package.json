@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "vercel-build": "prisma generate && prisma migrate deploy && next build",
+    "vercel-build": "prisma generate && node scripts/migrate-deploy.mjs && next build",
     "postinstall": "prisma generate",
     "seed": "tsx prisma/seed.ts",
     "import:wegest": "tsx scripts/import-wegest.ts"

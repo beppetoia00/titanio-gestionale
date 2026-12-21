@@ -47,7 +47,7 @@ export default async function AgendaPage({
       step={step}
       openingHours={(salon?.openingHours as Record<string, { stato: string; f1?: { inizio: string; fine: string }; f2?: { inizio: string; fine: string } }>) ?? {}}
       operators={operators.map((o) => ({ id: o.id, name: o.name, color: o.color, shifts: o.shifts as Record<string, { stato: string; f1?: { inizio: string; fine: string } }> | null }))}
-      services={services.map((s) => ({ id: s.id, name: s.name, duration: s.durationClient, price: Number(s.price), color: s.color, category: s.category?.name ?? "Altro" }))}
+      services={services.map((s) => ({ id: s.id, name: s.name, duration: s.durationClient, operatorMin: Math.min(s.durationOperator || s.durationClient, s.durationClient), price: Number(s.price), color: s.color, category: s.category?.name ?? "Altro" }))}
       appointments={appointments.map((a) => ({
         id: a.id,
         clientId: a.clientId,
@@ -63,7 +63,7 @@ export default async function AgendaPage({
         notes: a.notes,
         color: a.color,
         reminderSentAt: a.reminderSentAt?.toISOString() ?? null,
-        services: a.services.map((s) => ({ id: s.serviceId, name: s.name, duration: s.durationMin })),
+        services: a.services.map((s) => ({ id: s.serviceId, name: s.name, duration: s.durationMin, operatorMin: Math.min(s.operatorMin ?? s.durationMin, s.durationMin) })),
       }))}
       preselected={preselected ? { id: preselected.id, name: `${preselected.lastName} ${preselected.firstName}`, mobile: showContacts ? preselected.mobile : null } : null}
     />

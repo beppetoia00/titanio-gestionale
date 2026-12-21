@@ -13,7 +13,7 @@ import type { AppointmentStatus } from "@/generated/prisma/client";
 
 type Hours = Record<string, { stato: string; f1?: { inizio: string; fine: string }; f2?: { inizio: string; fine: string } }>;
 type Op = { id: string; name: string; color: string | null; shifts: Record<string, { stato: string; f1?: { inizio: string; fine: string } }> | null };
-type Svc = { id: string; name: string; duration: number; price: number; color: string | null; category: string };
+type Svc = { id: string; name: string; duration: number; operatorMin: number; price: number; color: string | null; category: string };
 type Appt = {
   id: string;
   clientId: string | null;
@@ -29,7 +29,7 @@ type Appt = {
   notes: string | null;
   color: string | null;
   reminderSentAt: string | null;
-  services: { id: string | null; name: string; duration: number }[];
+  services: { id: string | null; name: string; duration: number; operatorMin?: number }[];
 };
 
 const DAYS = ["domenica", "lunedi", "martedi", "mercoledi", "giovedi", "venerdi", "sabato"];
@@ -41,6 +41,55 @@ const STATUS_LABEL: Record<AppointmentStatus, string> = {
   ANNULLATO: "Annullato",
   NON_PRESENTATO: "Non presentato",
 };
+/** Segmenti di un appuntamento: per ogni servizio, minuti di lavoro (operatore impegnato) e di posa (operatore libero). */
+function segmentsOf(a: { services: { name: string; duration: number; operatorMin?: number }[] }) {
+  let off = 0;
+  return a.services.map((s) => {
+    const work = Math.min(s.operatorMin ?? s.duration, s.duration);
+    const seg = { name: s.name, offset: off, duration: s.duration, work, posa: s.duration - work };
+    off += s.duration;
+    return seg;
+  });
+}
+
+/** Corsie per appuntamenti che si accavallano nella stessa colonna (es. cliente in posa + altra cliente): affiancati invece che sovrapposti. */
+function lanesFor(list: Appt[]) {
+  const sorted = [...list].sort((a, b) => a.startAt.localeCompare(b.startAt));
+  const out = new Map<string, { lane: number; lanes: number }>();
+  let cluster: Appt[] = [];
+  let clusterEnd = -Infinity;
+  const flush = () => {
+    const laneEnd: number[] = [];
+    const laneOf = new Map<string, number>();
+    for (const a of cluster) {
+      const st = new Date(a.startAt).getTime();
+      let l = laneEnd.findIndex((e) => e <= st);
+      if (l === -1) l = laneEnd.length;
+      laneEnd[l] = new Date(a.endAt).getTime();
+      laneOf.set(a.id, l);
+    }
+    for (const a of cluster) out.set(a.id, { lane: laneOf.get(a.id)!, lanes: laneEnd.length });
+    cluster = [];
+    clusterEnd = -Infinity;
+  };
+  for (const a of sorted) {
+    const st = new Date(a.startAt).getTime();
+    if (cluster.length && st >= clusterEnd) flush();
+    cluster.push(a);
+    clusterEnd = Math.max(clusterEnd, new Date(a.endAt).getTime());
+  }
+  if (cluster.length) flush();
+  return out;
+}
+
+const romeFmt = new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit", hour12: false });
+function romeMinutes(d: string | Date) {
+  const parts = romeFmt.formatToParts(typeof d === "string" ? new Date(d) : d);
+  const h = Number(parts.find((x) => x.type === "hour")?.value ?? 0) % 24;
+  const m = Number(parts.find((x) => x.type === "minute")?.value ?? 0);
+  return h * 60 + m;
+}
+
 const PALETTE = ["#c9a75a", "#607d8b", "#1dc499", "#ff3d00", "#74a402", "#64b5f6", "#ff3399", "#ffb300", "#8e24aa", "#00897b"];
 
 export function AgendaBoard(props: {
@@ -63,10 +112,8 @@ export function AgendaBoard(props: {
   const [ch, cm] = close.split(":").map(Number);
   // La griglia parte dall'orario di apertura del salone (es. 10:00) e arriva alla chiusura;
   // si allarga solo se un appuntamento del giorno cade fuori orario.
-  const minOf = (iso: string) => {
-    const d = new Date(iso);
-    return d.getHours() * 60 + d.getMinutes();
-  };
+  // Minuti dall'inizio giornata nel fuso del salone (Europe/Rome): identici sul server (UTC) e nel browser, così niente differenze di rendering
+  const minOf = (iso: string | Date) => romeMinutes(iso);
   const firstAppt = Math.min(...props.appointments.map((a) => minOf(a.startAt)), Infinity);
   const lastAppt = Math.max(...props.appointments.map((a) => minOf(a.endAt)), -Infinity);
   const startMin = Math.max(0, Math.min(oh * 60 + om, Number.isFinite(firstAppt) ? Math.floor(firstAppt / props.step) * props.step : Infinity));
@@ -120,7 +167,7 @@ export function AgendaBoard(props: {
     return min < a * 60 + b || min >= c * 60 + d;
   };
 
-  const nowMin = new Date().getHours() * 60 + new Date().getMinutes();
+  const nowMin = romeMinutes(new Date());
 
   return (
     <div className="-m-3 flex h-[calc(100dvh-53px)] flex-col sm:-m-4 sm:h-[calc(100dvh-61px)] lg:-m-6">
@@ -217,8 +264,11 @@ export function AgendaBoard(props: {
                     onDrop={() => {
                       if (!dragging) return;
                       const s = setMinutes(setHours(day, 0), m);
+                      const movingId = dragging;
                       start(async () => {
-                        await moveAppointment(dragging, s.toISOString(), o.id);
+                        let r = await moveAppointment(movingId, s.toISOString(), o.id);
+                        if ("error" in r && r.conflict && confirm(`${r.error}\n\nSpostare comunque?`)) r = await moveAppointment(movingId, s.toISOString(), o.id, true);
+                        if ("error" in r) alert(r.error);
                         router.refresh();
                       });
                       setDragging(null);
@@ -228,36 +278,69 @@ export function AgendaBoard(props: {
                 );
               })}
               {/* appuntamenti */}
-              {(byOp.get(o.id) ?? []).map((a) => {
-                const s = parseISO(a.startAt);
-                const e = parseISO(a.endAt);
-                const top = (s.getHours() * 60 + s.getMinutes() - startMin) * pxPerMin;
-                const h = Math.max(slotH, differenceInMinutes(e, s) * pxPerMin);
-                const done = a.status === "COMPLETATO";
-                const bg = a.blacklist ? "#000000" : done ? "#c8c8c8" : a.color ?? o.color ?? "#c9a75a";
-                return (
-                  <div
-                    key={a.id}
-                    draggable
-                    onDragStart={() => setDragging(a.id)}
-                    onClick={(ev) => {
-                      ev.stopPropagation();
-                      setSelected(a);
-                    }}
-                    className="absolute left-0.5 right-0.5 cursor-pointer overflow-hidden rounded-md px-2 py-1 text-xs text-white shadow-sm transition hover:brightness-95"
-                    style={{ top, height: h - 2, background: bg }}
-                    title={`${a.clientName}${a.isNew ? " (nuovo cliente)" : ""}${a.blacklist ? " · BLACKLIST" : ""} · ${a.services.map((x) => x.name).join(", ")}`}
-                  >
-                    <p className="flex items-center gap-1 truncate font-semibold capitalize drop-shadow">
-                      {a.isNew && <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-gold ring-2 ring-white/90" aria-label="Nuovo cliente" />}
-                      <span className="truncate">{a.clientName}</span>
-                      {a.blacklist && <span className="ml-auto shrink-0 rounded bg-danger/20 px-1 text-[9px] font-black uppercase tracking-widest text-red-500">Blacklist</span>}
-                    </p>
-                    <p className="truncate opacity-90">{a.services.map((x) => x.name).join(", ")}</p>
-                    {a.status === "IN_LAVORAZIONE" && <span className="absolute right-1 top-1 h-2 w-2 animate-pulse rounded-full bg-white" />}
-                  </div>
-                );
-              })}
+              {(() => {
+                const list = byOp.get(o.id) ?? [];
+                const lanes = lanesFor(list);
+                return list.map((a) => {
+                  const s = parseISO(a.startAt);
+                  const e = parseISO(a.endAt);
+                  const startMinutes = romeMinutes(s);
+                  const top = (startMinutes - startMin) * pxPerMin;
+                  const h = Math.max(slotH, differenceInMinutes(e, s) * pxPerMin);
+                  const done = a.status === "COMPLETATO";
+                  const bg = a.blacklist ? "#000000" : done ? "#c8c8c8" : a.color ?? o.color ?? "#c9a75a";
+                  const { lane, lanes: n } = lanes.get(a.id) ?? { lane: 0, lanes: 1 };
+                  const segs = segmentsOf(a);
+                  const posaTot = segs.reduce((t, x) => t + x.posa, 0);
+                  return (
+                    <div
+                      key={a.id}
+                      draggable
+                      onDragStart={() => setDragging(a.id)}
+                      onClick={(ev) => {
+                        ev.stopPropagation();
+                        setSelected(a);
+                      }}
+                      className="absolute cursor-pointer overflow-hidden rounded-md text-xs text-white shadow-sm transition hover:brightness-95"
+                      style={{ top, height: h - 2, background: bg, left: `calc(${(lane / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 4px)` }}
+                      title={`${a.clientName}${a.isNew ? " (nuovo cliente)" : ""}${a.blacklist ? " · BLACKLIST" : ""} · ${segs.map((x) => `${x.name} ${x.duration}′${x.posa ? ` (posa ${x.posa}′)` : ""}`).join(", ")}`}
+                    >
+                      {/* tempi di posa: operatore libero → tratteggio; un clic prenota un'altra cliente in quel momento */}
+                      {segs
+                        .filter((x) => x.posa > 0)
+                        .map((x, i) => {
+                          const posaStart = startMinutes + x.offset + x.work;
+                          return (
+                            <div
+                              key={i}
+                              className="agenda-posa absolute left-0 right-0 flex items-end justify-end pr-1 text-[9px] font-semibold uppercase tracking-wider text-black/60"
+                              style={{ top: (x.offset + x.work) * pxPerMin, height: x.posa * pxPerMin }}
+                              title={`Tempo di posa ${x.name} (${x.posa}′): ${o.name} è libera. Clicca per prenotare un'altra cliente.`}
+                              onClick={(ev) => {
+                                ev.stopPropagation();
+                                onCellClick(o.id, posaStart);
+                              }}
+                            >
+                              {x.posa * pxPerMin >= 14 && <span>posa {x.posa}′</span>}
+                            </div>
+                          );
+                        })}
+                      <div className="relative px-2 py-1">
+                        <p className="flex items-center gap-1 truncate font-semibold capitalize drop-shadow">
+                          {a.isNew && <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-gold ring-2 ring-white/90" aria-label="Nuovo cliente" />}
+                          <span className="truncate">{a.clientName}</span>
+                          {a.blacklist && <span className="ml-auto shrink-0 rounded bg-danger/20 px-1 text-[9px] font-black uppercase tracking-widest text-red-500">Blacklist</span>}
+                        </p>
+                        <p className="truncate opacity-90">
+                          {a.services.map((x) => x.name).join(", ")}
+                          {posaTot > 0 && n === 1 && <span className="opacity-80"> · {differenceInMinutes(e, s)}′</span>}
+                        </p>
+                      </div>
+                      {a.status === "IN_LAVORAZIONE" && <span className="absolute right-1 top-1 h-2 w-2 animate-pulse rounded-full bg-white" />}
+                    </div>
+                  );
+                });
+              })()}
               {isToday(day) && nowMin >= startMin && nowMin <= endMin && (
                 <div className="pointer-events-none absolute left-0 right-0 z-10 border-t-2 border-black/70" style={{ top: (nowMin - startMin) * pxPerMin }} />
               )}
@@ -273,7 +356,16 @@ export function AgendaBoard(props: {
               <b>{format(parseISO(selected.startAt), "EEEE d MMMM · HH:mm", { locale: it })}</b> – {format(parseISO(selected.endAt), "HH:mm")} ·{" "}
               {props.operators.find((o) => o.id === selected.operatorId)?.name}
             </p>
-            <p>{selected.services.map((s) => s.name).join(", ")}</p>
+            <ul className="space-y-0.5">
+              {segmentsOf(selected).map((x, i) => (
+                <li key={i} className="flex justify-between gap-3">
+                  <span>{x.name}</span>
+                  <span className="text-xs text-grey">
+                    {x.duration}′{x.posa > 0 && ` · lavoro ${x.work}′ + posa ${x.posa}′`}
+                  </span>
+                </li>
+              ))}
+            </ul>
             {selected.blacklist && <p className="rounded-lg bg-black px-3 py-2 text-xs font-black uppercase tracking-widest text-red-500">⚠ Cliente in blacklist</p>}
             {selected.isNew && (
               <p className="inline-flex items-center gap-2 rounded-full bg-gold/20 px-3 py-1 text-xs font-medium">
@@ -396,9 +488,12 @@ function AppointmentEditor({
   const [sendConf, setSendConf] = useState(false);
   const [pending, start] = useTransition();
   const [err, setErr] = useState("");
+  const [conflict, setConflict] = useState(false);
 
   const chosen = svc.map((id) => services.find((s) => s.id === id)!).filter(Boolean);
   const total = chosen.reduce((a, s) => a + s.duration, 0);
+  const totalWork = chosen.reduce((a, s) => a + s.operatorMin, 0);
+  const startDate = new Date(`${date}T${time}:00`);
   const price = chosen.reduce((a, s) => a + s.price, 0);
   const cats = useMemo(() => {
     const m = new Map<string, Svc[]>();
@@ -406,12 +501,14 @@ function AppointmentEditor({
     return [...m.entries()];
   }, [services, q]);
 
-  const submit = () => {
+  const submit = (force = false) => {
     if (!svc.length) return setErr("Seleziona almeno un servizio");
     if (!clientId && !clientName.trim()) return setErr("Scegli un cliente o scrivi un nome");
     setErr("");
+    setConflict(false);
     start(async () => {
-      await saveAppointment({
+      const r = await saveAppointment({
+        force,
         id: value.id,
         clientId,
         clientName: clientId ? null : clientName,
@@ -423,6 +520,11 @@ function AppointmentEditor({
         status: value.status,
         sendConfirmation: sendConf,
       });
+      if ("error" in r) {
+        setErr(r.error);
+        setConflict(!!r.conflict);
+        return;
+      }
       onSaved();
     });
   };
@@ -506,7 +608,7 @@ function AppointmentEditor({
                         {s.name}
                       </span>
                       <span className="text-xs text-grey">
-                        {s.duration}′ · {s.price.toFixed(0)}€
+                        {s.duration}′{s.operatorMin < s.duration && <span title="tempo di posa: l'operatore è libero"> (posa {s.duration - s.operatorMin}′)</span>} · {s.price.toFixed(0)}€
                       </span>
                     </button>
                   );
@@ -514,17 +616,58 @@ function AppointmentEditor({
               </div>
             ))}
           </div>
+          {chosen.length > 0 && (
+            <ol className="mt-2 space-y-1 rounded-xl bg-ivory p-2 text-xs">
+              {(() => {
+                let off = 0;
+                return chosen.map((s, i) => {
+                  const from = new Date(startDate.getTime() + off * 60000);
+                  const to = new Date(startDate.getTime() + (off + s.duration) * 60000);
+                  off += s.duration;
+                  const fmt = (d: Date) => (isNaN(d.getTime()) ? "--:--" : format(d, "HH:mm"));
+                  return (
+                    <li key={i} className="flex items-center justify-between gap-2">
+                      <span className="truncate">
+                        {i + 1}. {s.name}
+                      </span>
+                      <span className="shrink-0 text-grey">
+                        {fmt(from)}–{fmt(to)}
+                        {s.operatorMin < s.duration && <span className="ml-1 rounded bg-white px-1 text-[10px]">posa {s.duration - s.operatorMin}′</span>}
+                      </span>
+                    </li>
+                  );
+                });
+              })()}
+            </ol>
+          )}
           <p className="mt-2 text-xs text-grey">
-            Durata totale <b>{total} min</b> · Totale listino <b>{price.toFixed(2)} €</b>
+            Tempo cliente <b>{total} min</b>
+            {totalWork < total && (
+              <>
+                {" "}
+                · operatore impegnata <b>{totalWork} min</b> (posa {total - totalWork}′, libera per altre clienti)
+              </>
+            )}{" "}
+            · Totale listino <b>{price.toFixed(2)} €</b>
           </p>
         </div>
       </div>
-      {err && <p className="mt-3 text-sm text-danger">{err}</p>}
+      {err && (
+        <div className={`mt-3 rounded-xl px-3 py-2 text-sm ${conflict ? "bg-warn/10 text-warn" : "text-danger"}`}>
+          <p>{err}</p>
+          {conflict && <p className="mt-1 text-xs">Scegli un altro orario o un'altra operatrice, oppure salva comunque se è voluto.</p>}
+        </div>
+      )}
       <div className="mt-4 flex justify-end gap-2">
         <button className="btn-ghost" onClick={onClose}>
           Annulla
         </button>
-        <button className="btn-primary" disabled={pending} onClick={submit}>
+        {conflict && (
+          <button className="btn-outline" disabled={pending} onClick={() => submit(true)}>
+            Salva comunque
+          </button>
+        )}
+        <button className="btn-primary" disabled={pending} onClick={() => submit(false)}>
           {value.id ? "Aggiorna appuntamento" : "Aggiungi appuntamento"}
         </button>
       </div>

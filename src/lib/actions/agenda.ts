@@ -20,9 +20,42 @@ export type AppointmentInput = {
   color?: string | null;
   status?: AppointmentStatus;
   sendConfirmation?: boolean;
+  force?: boolean; // salva anche se si sovrappone a un altro appuntamento dello stesso operatore
 };
 
-export async function saveAppointment(input: AppointmentInput) {
+type Seg = { from: number; to: number; label: string };
+/** Intervalli in cui l'operatore è davvero impegnato: per ogni servizio solo il tempo operatore, non il tempo di posa. */
+function busySegments(startAt: Date, services: { name: string; durationMin: number; operatorMin: number | null }[]): Seg[] {
+  const out: Seg[] = [];
+  let t = startAt.getTime();
+  for (const s of services) {
+    const op = Math.min(s.operatorMin ?? s.durationMin, s.durationMin);
+    if (op > 0) out.push({ from: t, to: t + op * 60000, label: s.name });
+    t += s.durationMin * 60000;
+  }
+  return out;
+}
+
+/** Controlla se i segmenti di lavoro si sovrappongono a quelli di altri appuntamenti dello stesso operatore. */
+async function findConflict(operatorId: string, startAt: Date, endAt: Date, mine: Seg[], excludeId?: string) {
+  const others = await prisma.appointment.findMany({
+    where: { operatorId, id: excludeId ? { not: excludeId } : undefined, status: { notIn: ["ANNULLATO", "NON_PRESENTATO"] }, startAt: { lt: endAt }, endAt: { gt: startAt } },
+    include: { services: { orderBy: { sortOrder: "asc" } }, client: { select: { firstName: true, lastName: true } } },
+  });
+  for (const o of others) {
+    const segs = o.services.length ? busySegments(o.startAt, o.services) : [{ from: o.startAt.getTime(), to: o.endAt.getTime(), label: "" }];
+    for (const a of mine)
+      for (const b of segs)
+        if (a.from < b.to && b.from < a.to) {
+          const who = o.client ? `${o.client.lastName} ${o.client.firstName}` : o.clientName ?? "altro cliente";
+          const hm = (ms: number) => new Date(ms).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit", timeZone: "Europe/Rome" });
+          return `Si sovrappone a ${who} (${b.label || "appuntamento"} ${hm(b.from)}–${hm(b.to)}): l'operatore è già impegnato in quel momento.`;
+        }
+  }
+  return null;
+}
+
+export async function saveAppointment(input: AppointmentInput): Promise<{ id: string } | { error: string; conflict?: boolean }> {
   await requireSession();
   const services = await prisma.service.findMany({ where: { id: { in: input.serviceIds } } });
   const ordered = input.serviceIds.map((id) => services.find((s) => s.id === id)!).filter(Boolean);
@@ -43,9 +76,15 @@ export async function saveAppointment(input: AppointmentInput) {
     serviceId: s.id,
     name: s.name,
     durationMin: s.durationClient,
+    operatorMin: Math.min(s.durationOperator || s.durationClient, s.durationClient),
     price: s.price,
     sortOrder: i,
   }));
+  // Sovrapposizioni: conta solo il tempo operatore; durante la posa l'operatore può seguire un'altra cliente
+  if (!input.force) {
+    const conflict = await findConflict(input.operatorId, startAt, endAt, busySegments(startAt, servicesData), input.id);
+    if (conflict) return { error: conflict, conflict: true };
+  }
 
   let id = input.id;
   let moved = false;
@@ -72,11 +111,17 @@ export async function saveAppointment(input: AppointmentInput) {
   return { id };
 }
 
-export async function moveAppointment(id: string, startAt: string, operatorId?: string) {
+export async function moveAppointment(id: string, startAt: string, operatorId?: string, force = false): Promise<{ ok: true } | { error: string; conflict?: boolean }> {
   await requireSession();
-  const a = await prisma.appointment.findUniqueOrThrow({ where: { id } });
+  const a = await prisma.appointment.findUniqueOrThrow({ where: { id }, include: { services: { orderBy: { sortOrder: "asc" } } } });
   const dur = (a.endAt.getTime() - a.startAt.getTime()) / 60000;
   const s = new Date(startAt);
+  const opId = operatorId ?? a.operatorId;
+  if (!force && opId) {
+    const mine = a.services.length ? busySegments(s, a.services) : [{ from: s.getTime(), to: addMinutes(s, dur).getTime(), label: "" }];
+    const conflict = await findConflict(opId, s, addMinutes(s, dur), mine, id);
+    if (conflict) return { error: conflict, conflict: true };
+  }
   await prisma.appointment.update({
     where: { id },
     data: { startAt: s, endAt: addMinutes(s, dur), ...(operatorId ? { operatorId } : {}) },
@@ -84,6 +129,7 @@ export async function moveAppointment(id: string, startAt: string, operatorId?: 
   if (a.clientId) await rescheduleReminder(id);
   await syncAppointmentToGoogle(id).catch(() => null);
   revalidatePath("/agenda");
+  return { ok: true };
 }
 
 export async function setAppointmentStatus(id: string, status: AppointmentStatus) {

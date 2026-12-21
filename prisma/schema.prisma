@@ -400,7 +400,8 @@ model AppointmentService {
   service       Service?    @relation(fields: [serviceId], references: [id])
   serviceId     String?
   name          String
-  durationMin   Int
+  durationMin   Int               // tempo cliente (lavoro + posa)
+  operatorMin   Int?              // tempo operatore (mani in testa); null = tutto il tempo cliente. La differenza è il tempo di posa, in cui l'operatore è libero
   price         Decimal?    @db.Decimal(10, 2)
   sortOrder     Int         @default(0)
 }

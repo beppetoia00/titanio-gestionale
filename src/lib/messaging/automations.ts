@@ -2,6 +2,7 @@ import { format, addMinutes, subDays, startOfDay } from "date-fns";
 import { it } from "date-fns/locale";
 import { prisma } from "@/lib/db";
 import { sendWhatsApp } from "./whatsapp";
+import { splitMediaBody } from "./media";
 import type { AutomationTrigger } from "@/generated/prisma/client";
 
 type Ctx = { clientId?: string; appointmentId?: string; saleId?: string };
@@ -126,7 +127,11 @@ export async function flushQueue(limit = 100) {
     // se l'automazione usa un template approvato (Meta: nome, Twilio: Content SID HX…), lo passa al provider
     const auto = m.trigger ? await prisma.automation.findUnique({ where: { trigger: m.trigger }, include: { template: true } }) : null;
     const tpl = auto?.template?.metaTemplateName || undefined;
-    const r = await sendWhatsApp(m.to, m.body, tpl && auto?.template ? { templateName: tpl, params: await templateParamsFor(auto.template.body, m) } : undefined);
+    const r = await sendWhatsApp(
+      m.to,
+      m.mediaUrl && !m.inbound ? splitMediaBody(m.body).caption : m.body,
+      tpl && auto?.template ? { templateName: tpl, params: await templateParamsFor(auto.template.body, m) } : m.mediaUrl && !m.inbound ? { mediaUrl: m.mediaUrl } : undefined,
+    );
     await prisma.messageLog.update({
       where: { id: m.id },
       data: r.ok ? { status: "INVIATO", sentAt: new Date(), providerId: r.providerId } : { status: "ERRORE", error: r.error },

@@ -9,6 +9,8 @@ import { normalizePhone } from "@/lib/messaging/whatsapp";
 import { sendChatMessage } from "@/lib/actions/chat";
 import { ChatThread } from "@/components/chat/ChatThread";
 import { ChatComposer } from "@/components/chat/ChatComposer";
+import { VideoCallButton } from "@/components/chat/VideoCallButton";
+import { blobEnabled } from "@/lib/media-store";
 import { AutoRefresh } from "@/components/chat/AutoRefresh";
 
 export const dynamic = "force-dynamic";
@@ -40,7 +42,7 @@ export default async function Chat({ params }: { params: Promise<{ key: string }
   return (
     <div className="-m-3 flex h-[calc(100dvh-3.4rem)] flex-col sm:-m-4 sm:h-[calc(100dvh-3.9rem)] lg:-m-6 lg:h-[calc(100dvh-4.2rem)]">
       <AutoRefresh ms={8000} />
-      <header className="flex items-center gap-3 border-b border-sand/60 bg-white px-3 py-2.5 sm:px-5">
+      <header className="flex items-center gap-2 border-b border-sand/60 bg-white px-3 py-2.5 sm:px-5">
         <Link href="/messaggi" className="btn-ghost -ml-2 px-2" aria-label="Torna alle conversazioni">
           <ArrowLeft size={20} />
         </Link>
@@ -54,9 +56,11 @@ export default async function Chat({ params }: { params: Promise<{ key: string }
           </p>
           <p className="truncate text-xs text-grey">{to ? maskPhone(to, session) : ""}{!to && "nessun numero in scheda"}</p>
         </div>
+        <VideoCallButton chatKey={key} disabled={!to} />
         {client && (
-          <Link href={`/clienti/${client.id}`} className="btn-outline px-3 py-1.5 text-xs">
-            Scheda cliente
+          <Link href={`/clienti/${client.id}`} className="btn-outline px-2.5 py-1.5 text-xs sm:px-3" title="Scheda cliente">
+            <User size={16} className="sm:hidden" />
+            <span className="hidden sm:inline">Scheda cliente</span>
           </Link>
         )}
       </header>
@@ -70,7 +74,7 @@ export default async function Chat({ params }: { params: Promise<{ key: string }
           </p>
         )}
         {client && !client.whatsappOptIn && <p className="mb-2 rounded-lg bg-danger/10 px-3 py-1.5 text-xs text-danger">La cliente ha il consenso WhatsApp disattivato in scheda.</p>}
-        <ChatComposer action={sendChatMessage.bind(null, key)} disabled={!to} />
+        <ChatComposer action={sendChatMessage.bind(null, key)} chatKey={key} disabled={!to} directUpload={blobEnabled()} />
       </div>
     </div>
   );

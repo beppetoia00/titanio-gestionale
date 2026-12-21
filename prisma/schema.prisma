@@ -762,3 +762,14 @@ model GoogleCalendarConfig {
   lastError    String?
   updatedAt    DateTime  @updatedAt
 }
+
+/// File inviati dalla chat (foto, vocali, video) quando non è configurato Vercel Blob: serviti da /api/media/<id>/<token>
+model MediaFile {
+  id        String   @id @default(cuid())
+  token     String
+  mime      String
+  size      Int
+  name      String?
+  data      Bytes
+  createdAt DateTime @default(now())
+}

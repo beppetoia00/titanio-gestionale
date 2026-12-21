@@ -13,7 +13,7 @@ export function normalizePhone(raw: string, prefix = "+39") {
   return p;
 }
 
-export async function sendWhatsApp(to: string, body: string, opts?: { templateName?: string; params?: string[] }): Promise<SendResult> {
+export async function sendWhatsApp(to: string, body: string, opts?: { templateName?: string; params?: string[]; mediaUrl?: string }): Promise<SendResult> {
   const provider = process.env.WHATSAPP_PROVIDER ?? "log";
   const phone = normalizePhone(to);
   try {
@@ -34,7 +34,9 @@ export async function sendWhatsApp(to: string, body: string, opts?: { templateNa
                 : undefined,
             },
           }
-        : { messaging_product: "whatsapp", to: phone.replace("+", ""), type: "text", text: { body } };
+        : opts?.mediaUrl
+          ? { messaging_product: "whatsapp", to: phone.replace("+", ""), type: metaMediaType(opts.mediaUrl), [metaMediaType(opts.mediaUrl)]: { link: opts.mediaUrl, ...(body ? { caption: body } : {}) } }
+          : { messaging_product: "whatsapp", to: phone.replace("+", ""), type: "text", text: { body } };
       const r = await fetch(`https://graph.facebook.com/v21.0/${id}/messages`, {
         method: "POST",
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
@@ -57,7 +59,11 @@ export async function sendWhatsApp(to: string, body: string, opts?: { templateNa
       if (opts?.templateName?.startsWith("HX")) {
         form.set("ContentSid", opts.templateName);
         if (opts.params?.length) form.set("ContentVariables", JSON.stringify(Object.fromEntries(opts.params.map((v, i) => [String(i + 1), v]))));
-      } else form.set("Body", body);
+      } else {
+        // allegato (foto, vocale, video): URL pubblico che Twilio scarica; il testo diventa la didascalia
+        if (opts?.mediaUrl) form.set("MediaUrl", opts.mediaUrl);
+        if (body || !opts?.mediaUrl) form.set("Body", body);
+      }
       const r = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
         method: "POST",
         headers: { authorization: "Basic " + Buffer.from(`${sid}:${tok}`).toString("base64") },
@@ -67,12 +73,14 @@ export async function sendWhatsApp(to: string, body: string, opts?: { templateNa
       if (!r.ok) return { ok: false, error: twilioErrorIt(j.code, j.message) ?? `HTTP ${r.status}` };
       return { ok: true, providerId: j.sid };
     }
-    console.log(`[whatsapp:log] → ${phone}: ${body}`);
+    console.log(`[whatsapp:log] → ${phone}: ${body}${opts?.mediaUrl ? ` [media ${opts.mediaUrl}]` : ""}`);
     return { ok: true, providerId: "log-" + Date.now() };
   } catch (e) {
     return { ok: false, error: String(e) };
   }
 }
+
+const metaMediaType = (url: string) => (/\.(jpe?g|png|webp)(\?|$)/i.test(url) ? "image" : /\.(mp4|3gp)(\?|$)/i.test(url) ? "video" : /\.(ogg|oga|mp3|m4a|aac|amr)(\?|$)/i.test(url) ? "audio" : "document");
 
 /** Messaggi d'errore Twilio più frequenti, in italiano. */
 function twilioErrorIt(code: number | undefined, message: string | undefined) {
@@ -81,6 +89,7 @@ function twilioErrorIt(code: number | undefined, message: string | undefined) {
   if (code === 63016) return "Fuori dalla finestra di 24 ore: la cliente deve prima scriverti, oppure usa un modello approvato (promemoria, auguri).";
   if (code === 63024 || code === 63003) return "Numero non raggiungibile su WhatsApp.";
   if (code === 21211 || code === 21614) return "Numero di telefono non valido.";
+  if (code === 63005 || code === 12300 || code === 11200) return "Allegato non accettato da WhatsApp (formato o dimensione).";
   if (code === 63049) return "La cliente ha bloccato i messaggi commerciali o il numero del salone.";
   return `${message}${code ? ` (Twilio ${code})` : ""}`;
 }

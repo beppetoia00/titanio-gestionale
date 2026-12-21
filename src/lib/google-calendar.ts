@@ -132,6 +132,32 @@ export async function syncAppointmentToGoogle(appointmentId: string) {
   await prisma.googleCalendarConfig.update({ where: { id: "default" }, data: { lastSyncAt: new Date(), lastError: null } });
 }
 
+/**
+ * Videochiamata: crea un evento "adesso" nel calendario del salone con una stanza Google Meet e ritorna il link.
+ * (WhatsApp Business non permette le chiamate via API: la cliente riceve il link e entra dal telefono.)
+ */
+export async function createMeetLink(title: string, minutes = 30): Promise<{ url: string } | { error: string }> {
+  const auth = await accessToken();
+  if (!auth) return { error: "Google Calendar non collegato: vai in Impostazioni → Google Calendar." };
+  const start = new Date();
+  const body = {
+    summary: title,
+    start: { dateTime: start.toISOString(), timeZone: "Europe/Rome" },
+    end: { dateTime: new Date(start.getTime() + minutes * 60_000).toISOString(), timeZone: "Europe/Rome" },
+    conferenceData: { createRequest: { requestId: `titanio-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, conferenceSolutionKey: { type: "hangoutsMeet" } } },
+    reminders: { useDefault: false },
+  };
+  const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(auth.cfg.calendarId)}/events?conferenceDataVersion=1`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${auth.token}`, "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const j = (await r.json()) as { hangoutLink?: string; conferenceData?: { entryPoints?: { entryPointType: string; uri: string }[] }; error?: { message: string } };
+  if (!r.ok) return { error: j.error?.message ?? `Google: HTTP ${r.status}` };
+  const url = j.hangoutLink ?? j.conferenceData?.entryPoints?.find((e) => e.entryPointType === "video")?.uri;
+  return url ? { url } : { error: "Google non ha creato la stanza Meet (riprova)." };
+}
+
 export async function deleteGoogleEvent(appointmentId: string) {
   const auth = await accessToken();
   if (!auth) return;

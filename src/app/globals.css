@@ -180,15 +180,12 @@ h2,
 }
 /* tempo di posa dentro la scheda appuntamento: l'operatore è libero */
 .agenda-posa {
-  /* tempo di posa: spazio vuoto (operatore libera), solo un contorno tratteggiato nel colore dell'appuntamento */
-  background: transparent;
-  border: 1px dashed;
-  opacity: 0.55;
+  /* tempo di posa: blocco a tutta larghezza come gli appuntamenti (WeGest), tinta chiara del colore dell'appuntamento */
+  border: 1px solid;
   cursor: copy;
 }
 .agenda-posa:hover {
-  opacity: 0.9;
-  background: rgb(255 255 255 / 0.5);
+  filter: brightness(0.96);
 }
 
 ::-webkit-scrollbar {

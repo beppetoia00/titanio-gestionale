@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { isOwnMediaUrl } from "@/lib/media-store";
 
 export const dynamic = "force-dynamic";
 
@@ -14,6 +15,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   const { id } = await ctx.params;
   const msg = await prisma.messageLog.findUnique({ where: { id }, select: { mediaUrl: true } });
   if (!msg?.mediaUrl) return new NextResponse("Allegato non trovato", { status: 404 });
+
+  // file inviati da noi (Blob o database): si aprono direttamente
+  if (isOwnMediaUrl(msg.mediaUrl)) return NextResponse.redirect(msg.mediaUrl, 302);
 
   const sid = process.env.TWILIO_ACCOUNT_SID;
   const tok = process.env.TWILIO_AUTH_TOKEN;

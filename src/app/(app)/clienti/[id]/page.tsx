@@ -350,6 +350,12 @@ export default async function SchedaCliente({
 
       {tab === "messaggi" && (
         <div className="card overflow-hidden">
+          <div className="flex items-center justify-between gap-3 border-b border-ivory px-4 py-3">
+            <p className="text-sm text-grey">Messaggi automatici, manuali e ricevuti.</p>
+            <Link href={`/messaggi/chat/c_${c.id}`} className="btn-wa px-4 py-2 text-xs">
+              Chat WhatsApp
+            </Link>
+          </div>
           <table className="table">
             <thead>
               <tr>

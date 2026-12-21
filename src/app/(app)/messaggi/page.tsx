@@ -1,155 +1,80 @@
 import Link from "next/link";
-import { format } from "date-fns";
+import { format, isToday, isYesterday } from "date-fns";
 import { it } from "date-fns/locale";
-import { prisma } from "@/lib/db";
+import { MessageCircle, Search } from "lucide-react";
 import { requireSession } from "@/lib/auth";
-import { cancelMessage, retryMessage, flushNow, sendManualMessage } from "@/lib/actions/marketing";
-import { STATUS_LABEL, TRIGGER_LABEL } from "@/lib/marketing-labels";
-import type { MessageStatus } from "@/generated/prisma/client";
+import { listConversations } from "@/lib/messaging/chat";
+import { MessaggiNav } from "@/components/chat/MessaggiNav";
+import { AutoRefresh } from "@/components/chat/AutoRefresh";
 
 export const dynamic = "force-dynamic";
 
-export default async function Messaggi({ searchParams }: { searchParams: Promise<{ stato?: string; q?: string; campagna?: string; n?: string; cliente?: string }> }) {
-  const session = await requireSession();
-  const sp = await searchParams;
-  const provider = process.env.WHATSAPP_PROVIDER ?? "log";
-  const configured = provider === "meta" ? !!process.env.WHATSAPP_ACCESS_TOKEN && !!process.env.WHATSAPP_PHONE_NUMBER_ID : provider === "twilio" ? !!process.env.TWILIO_AUTH_TOKEN : false;
-  const [msgs, counts, client] = await Promise.all([
-    prisma.messageLog.findMany({
-      where: {
-        ...(sp.stato ? { status: sp.stato as MessageStatus } : {}),
-        ...(sp.campagna ? { relatedEntity: sp.campagna } : {}),
-        ...(sp.q ? { OR: [{ to: { contains: sp.q } }, { body: { contains: sp.q, mode: "insensitive" } }, { client: { lastName: { contains: sp.q, mode: "insensitive" } } }] } : {}),
-      },
-      include: { client: true },
-      orderBy: [{ createdAt: "desc" }],
-      take: 200,
-    }),
-    prisma.messageLog.groupBy({ by: ["status"], _count: true }),
-    sp.cliente ? prisma.client.findUnique({ where: { id: sp.cliente } }) : null,
-  ]);
-  const cnt = (s: MessageStatus) => counts.find((c) => c.status === s)?._count ?? 0;
+const when = (d: Date) => (isToday(d) ? format(d, "HH:mm") : isYesterday(d) ? "ieri" : format(d, "d MMM", { locale: it }));
 
+export default async function Conversazioni({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+  const session = await requireSession();
+  const { q } = await searchParams;
+  const convs = await listConversations(session, q);
+  const provider = process.env.WHATSAPP_PROVIDER ?? "log";
+  const from = process.env.TWILIO_WHATSAPP_FROM ?? "";
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
+      <AutoRefresh ms={15000} />
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-4xl">WhatsApp</h1>
-          <p className="text-sm text-grey">Coda e storico dei messaggi automatici e manuali.</p>
+          <p className="text-sm text-grey">
+            Conversazioni con le clienti dal numero del salone{session.role === "ADMIN" && from ? ` (${from.replace(/^whatsapp:/, "")})` : ""}.
+            {provider === "log" && " Modalità test: nessun invio reale."}
+          </p>
         </div>
-        <div className="flex items-center gap-2">
-          <span className={`badge ${configured ? "bg-ok/10 text-ok" : "bg-warn/15 text-warn"}`}>
-            {provider === "log" ? "modalità test (nessun invio reale)" : configured ? `collegato · ${provider === "meta" ? "WhatsApp Business API" : "Twilio"}` : "provider non configurato"}
-          </span>
-          {session.role === "ADMIN" && (
-            <>
-              <Link href="/impostazioni/integrazioni" className="btn-outline">
-                Configura
-              </Link>
-              <form action={flushNow}>
-                <button className="btn-primary">Invia ora la coda</button>
-              </form>
-            </>
-          )}
-        </div>
-      </div>
-
-      {sp.n && (
-        <div className="rounded-xl bg-ok/10 p-4 text-sm text-ok">
-          Campagna accodata per {sp.n} clienti. I messaggi partiranno all'orario programmato.
-        </div>
-      )}
-
-      {client && (
-        <form action={sendManualMessage} className="card space-y-3 p-5">
-          <input type="hidden" name="clientId" value={client.id} />
-          <h2 className="text-xl">
-            Messaggio a {client.firstName} {client.lastName} {session.role === "ADMIN" && <span className="text-sm text-grey">({client.mobilePrefix} {client.mobile})</span>}
-          </h2>
-          <textarea name="body" rows={4} required className="input" placeholder="Ciao {{nome}}, ..." />
-          <div className="flex justify-end gap-2">
-            <Link href={`/clienti/${client.id}`} className="btn-ghost">
-              Annulla
-            </Link>
-            <button className="btn-primary">Invia</button>
+        <form className="flex w-full gap-2 sm:w-auto">
+          <div className="relative flex-1 sm:w-72">
+            <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-grey" />
+            <input name="q" defaultValue={q ?? ""} placeholder="Cerca cliente" className="input pl-9" />
           </div>
-        </form>
-      )}
-
-      <div className="flex flex-wrap gap-2">
-        <Link href="/messaggi" className={`badge ${!sp.stato ? "bg-black text-white" : "bg-white"}`}>
-          Tutti
-        </Link>
-        {(Object.keys(STATUS_LABEL) as MessageStatus[]).map((s) => (
-          <Link key={s} href={`/messaggi?stato=${s}`} className={`badge ${sp.stato === s ? "bg-black text-white" : "bg-white"}`}>
-            {STATUS_LABEL[s].label} · {cnt(s)}
-          </Link>
-        ))}
-        <form className="ml-auto flex gap-2">
-          <input name="q" defaultValue={sp.q ?? ""} placeholder="Cerca numero, cognome o testo" className="input w-72" />
           <button className="btn-outline">Cerca</button>
         </form>
       </div>
+      <MessaggiNav />
 
-      <div className="card overflow-hidden">
-        <table className="table">
-          <thead>
-            <tr>
-              <th>Quando</th>
-              <th>Destinatario</th>
-              <th>Tipo</th>
-              <th>Messaggio</th>
-              <th>Stato</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody>
-            {msgs.map((m) => (
-              <tr key={m.id}>
-                <td className="whitespace-nowrap text-xs">
-                  {m.sentAt ? format(m.sentAt, "d MMM HH:mm", { locale: it }) : m.scheduledFor ? `prog. ${format(m.scheduledFor, "d MMM HH:mm", { locale: it })}` : format(m.createdAt, "d MMM HH:mm", { locale: it })}
-                </td>
-                <td>
-                  {m.client ? (
-                    <Link href={`/clienti/${m.client.id}`} className="font-medium hover:underline">
-                      {m.client.lastName} {m.client.firstName}
-                    </Link>
-                  ) : (
-                    m.to
-                  )}
-                  <p className="text-xs text-grey">{m.to}</p>
-                </td>
-                <td className="text-xs">{m.trigger ? TRIGGER_LABEL[m.trigger].title : m.relatedEntity?.startsWith("campaign:") ? "Campagna" : "Manuale"}</td>
-                <td className="max-w-md">
-                  <p className="line-clamp-2 text-sm">{m.body}</p>
-                  {m.error && <p className="text-xs text-danger">{m.error}</p>}
-                </td>
-                <td>
-                  <span className={`badge ${STATUS_LABEL[m.status].cls}`}>{STATUS_LABEL[m.status].label}</span>
-                </td>
-                <td className="text-right text-xs">
-                  {m.status === "IN_CODA" && (
-                    <form action={cancelMessage.bind(null, m.id)}>
-                      <button className="text-danger hover:underline">Annulla</button>
-                    </form>
-                  )}
-                  {m.status === "ERRORE" && (
-                    <form action={retryMessage.bind(null, m.id)}>
-                      <button className="text-gold-dark hover:underline">Riprova</button>
-                    </form>
-                  )}
-                </td>
-              </tr>
-            ))}
-            {msgs.length === 0 && (
-              <tr>
-                <td colSpan={6} className="py-12 text-center text-grey">
-                  Nessun messaggio.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+      <div className="card divide-y divide-ivory overflow-hidden">
+        {convs.map((c) => (
+          <Link key={c.key} href={`/messaggi/chat/${c.key}`} className={`flex items-center gap-3 px-4 py-3 transition hover:bg-cream/60 ${c.unread ? "bg-gold/5" : ""}`}>
+            <div className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-semibold ${c.blacklist ? "bg-black text-danger" : c.clientId ? "bg-ivory text-black" : "bg-sand/60 text-stone"}`}>
+              {c.name
+                .split(" ")
+                .slice(0, 2)
+                .map((w) => w[0])
+                .join("")
+                .toUpperCase()}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline justify-between gap-2">
+                <p className={`truncate ${c.unread ? "font-semibold" : "font-medium"}`}>
+                  {c.name}
+                  {c.blacklist && <span className="ml-2 rounded bg-black px-1.5 py-0.5 text-[10px] font-bold uppercase text-danger">Blacklist</span>}
+                </p>
+                <span className="shrink-0 text-xs text-grey">{when(c.last.createdAt)}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <p className={`truncate text-sm ${c.unread ? "text-black" : "text-grey"}`}>
+                  {c.last.inbound ? "" : "Tu: "}
+                  {c.last.body}
+                </p>
+                {c.unread > 0 && <span className="shrink-0 rounded-full bg-wa px-2 py-0.5 text-xs font-semibold text-white">{c.unread}</span>}
+              </div>
+              {session.role === "ADMIN" && <p className="text-xs text-grey/80">{c.phone}</p>}
+            </div>
+          </Link>
+        ))}
+        {convs.length === 0 && (
+          <div className="flex flex-col items-center gap-2 py-16 text-center text-grey">
+            <MessageCircle size={32} strokeWidth={1.25} />
+            <p>Nessuna conversazione{q ? ` per "${q}"` : ""}.</p>
+            <p className="text-xs">I messaggi delle clienti compariranno qui. Per scrivere a una cliente apri la sua scheda e premi "Chat WhatsApp".</p>
+          </div>
+        )}
       </div>
     </div>
   );

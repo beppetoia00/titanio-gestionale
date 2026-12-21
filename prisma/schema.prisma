@@ -684,12 +684,19 @@ model MessageLog {
   error         String?
   scheduledFor  DateTime?
   sentAt        DateTime?
-  relatedEntity String?        // es. appointment:<id>
+  relatedEntity String?        // es. appointment:<id>, chat:<clientId>
   createdAt     DateTime       @default(now())
+  // chat a due vie (WhatsApp): messaggi ricevuti dalla cliente
+  inbound       Boolean        @default(false)
+  readAt        DateTime?      // quando il messaggio ricevuto è stato letto nel gestionale
+  mediaUrl      String?        // allegato ricevuto (foto, audio…)
+  fromName      String?        // nome profilo WhatsApp del mittente
 
   @@index([status, scheduledFor])
   @@index([clientId])
   @@index([relatedEntity])
+  @@index([to, createdAt])
+  @@index([inbound, readAt])
 }
 
 // ───────────────────────── CRM / Lead ─────────────────────────

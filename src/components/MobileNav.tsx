@@ -10,9 +10,11 @@ import { Sidebar } from "./Sidebar";
 export function MobileNav({
   name,
   role,
+  unread = 0,
 }: {
   name: string;
   role: "ADMIN" | "STAFF";
+  unread?: number;
 }) {
   const [open, setOpen] = useState(false);
   const path = usePathname();
@@ -38,6 +40,7 @@ export function MobileNav({
           <div className="fixed inset-0 z-50 flex">
             <div className="relative h-full">
               <Sidebar
+                unread={unread}
                 name={name}
                 role={role}
                 onNavigate={() => setOpen(false)}

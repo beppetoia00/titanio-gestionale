@@ -153,6 +153,11 @@ h2,
     @apply bg-cream/60;
   }
 
+  .chat-bg {
+    background-color: var(--color-cream);
+    background-image: radial-gradient(rgb(184 134 11 / 0.08) 1px, transparent 1px);
+    background-size: 18px 18px;
+  }
   .nav-link {
     @apply flex items-center gap-3 rounded-xl px-4 py-2.5 text-sm text-sand/80 transition hover:bg-white/5 hover:text-white;
   }

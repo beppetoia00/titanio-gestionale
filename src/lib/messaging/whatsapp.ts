@@ -52,6 +52,8 @@ export async function sendWhatsApp(to: string, body: string, opts?: { templateNa
       const fromAddr: Record<string, string> = from.startsWith("MG") ? { MessagingServiceSid: from } : { From: `whatsapp:${from.replace(/^whatsapp:/, "")}` };
       // Fuori dalla finestra di 24h WhatsApp accetta solo template approvati: su Twilio sono i "Content Template" (SID HX…)
       const form = new URLSearchParams({ ...fromAddr, To: `whatsapp:${phone}` });
+      // stati di consegna (consegnato / letto / errore) → webhook del gestionale
+      if (process.env.APP_URL) form.set("StatusCallback", `${process.env.APP_URL.replace(/\/$/, "")}/api/whatsapp/webhook`);
       if (opts?.templateName?.startsWith("HX")) {
         form.set("ContentSid", opts.templateName);
         if (opts.params?.length) form.set("ContentVariables", JSON.stringify(Object.fromEntries(opts.params.map((v, i) => [String(i + 1), v]))));

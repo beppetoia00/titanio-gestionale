@@ -30,10 +30,10 @@ const items = [
   { href: "/impostazioni", label: "Impostazioni", icon: Settings, admin: true },
 ];
 
-type Props = { name: string; role: "ADMIN" | "STAFF"; className?: string; onNavigate?: () => void };
+type Props = { name: string; role: "ADMIN" | "STAFF"; unread?: number; className?: string; onNavigate?: () => void };
 
 /** Barra laterale: fissa su desktop, usata anche dentro il menu a scomparsa su mobile */
-export function Sidebar({ name, role, className = "", onNavigate }: Props) {
+export function Sidebar({ name, role, unread = 0, className = "", onNavigate }: Props) {
   const path = usePathname();
   return (
     <aside className={`no-print flex h-full w-64 shrink-0 flex-col bg-black text-white ${className}`}>
@@ -50,6 +50,7 @@ export function Sidebar({ name, role, className = "", onNavigate }: Props) {
               <Link key={href} href={href} onClick={onNavigate} className={`nav-link ${active ? "nav-link-active" : ""}`}>
                 <Icon size={18} strokeWidth={1.75} />
                 {label}
+                {href === "/messaggi" && unread > 0 && <span className="ml-auto rounded-full bg-wa px-2 py-0.5 text-[11px] font-semibold text-white">{unread}</span>}
               </Link>
             );
           })}

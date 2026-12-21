@@ -29,6 +29,16 @@ export default async function AgendaPage({
     cliente ? prisma.client.findUnique({ where: { id: cliente }, select: { id: true, firstName: true, lastName: true, mobile: true } }) : null,
   ]);
 
+  // Clienti "nuovi": nessuna vendita né appuntamento prima di questa giornata → segno accanto al nome
+  const clientIds = [...new Set(appointments.map((a) => a.clientId).filter((x): x is string => !!x))];
+  const [conVendite, conAppuntamenti] = clientIds.length
+    ? await Promise.all([
+        prisma.sale.findMany({ where: { clientId: { in: clientIds }, date: { lt: startOfDay(day) }, status: { not: "ANNULLATO" } }, select: { clientId: true }, distinct: ["clientId"] }),
+        prisma.appointment.findMany({ where: { clientId: { in: clientIds }, startAt: { lt: startOfDay(day) }, status: { not: "ANNULLATO" } }, select: { clientId: true }, distinct: ["clientId"] }),
+      ])
+    : [[], []];
+  const conStorico = new Set([...conVendite, ...conAppuntamenti].map((x) => x.clientId));
+
   const step = salon?.agendaStepMin ?? 15;
   return (
     <AgendaBoard
@@ -42,6 +52,7 @@ export default async function AgendaPage({
         clientId: a.clientId,
         clientName: a.client ? `${a.client.lastName} ${a.client.firstName}` : a.clientName ?? "",
         clientMobile: showContacts ? a.client?.mobile ?? null : null,
+        isNew: !!a.clientId && !conStorico.has(a.clientId),
         clientNote: a.client?.showNoteInCassa ? a.client.notes : null,
         operatorId: a.operatorId,
         startAt: a.startAt.toISOString(),

@@ -1,6 +1,9 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import bcrypt from "bcryptjs";
 
+/** Content SID del template WhatsApp "titanio_promemoria_24h_v2" creato su Twilio (4 variabili: nome, data, ora, servizi) */
+export const TWILIO_PROMEMORIA_CONTENT_SID = process.env.TWILIO_PROMEMORIA_CONTENT_SID || "HXd70acd0df1dda56ff8c8af932470f955";
+
 /** Dati iniziali del salone: salone, utenti admin/staff, template e automazioni WhatsApp. Idempotente. */
 export async function runSeed(prisma: PrismaClient) {
   await prisma.salon.upsert({
@@ -42,7 +45,7 @@ export async function runSeed(prisma: PrismaClient) {
     {
       key: "PROMEMORIA_APPUNTAMENTO",
       name: "Promemoria appuntamento (24h prima)",
-      body: "Ciao {{nome}} ✨ ti aspettiamo da Titanio {{data}} alle {{ora}} con {{operatore}} per {{servizi}}. Se hai bisogno di spostare l'appuntamento, rispondi a questo messaggio o chiamaci al 388 461 6732. A presto! ✂️ Titanio Parrucchieri · Roma",
+      body: "Ciao {{nome}} ✨ ti aspettiamo da Titanio {{data}} alle {{ora}} per {{servizi}}. Se hai bisogno di spostare l'appuntamento, rispondi a questo messaggio o chiamaci al 388 461 6732. A presto! ✂️ Titanio Parrucchieri · Roma",
       offsetMinutes: -24 * 60,
     },
     {
@@ -79,9 +82,17 @@ export async function runSeed(prisma: PrismaClient) {
   ] as const;
 
   for (const t of templates) {
-    const existing = await prisma.automation.findUnique({ where: { trigger: t.key } });
-    if (existing) continue;
-    const tpl = await prisma.messageTemplate.create({ data: { name: t.name, body: t.body, channel: "WHATSAPP" } });
+    const existing = await prisma.automation.findUnique({ where: { trigger: t.key }, include: { template: true } });
+    if (existing) {
+      // Allinea il promemoria al template approvato su Twilio (solo se il testo non è stato personalizzato dal salone)
+      if (t.key === "PROMEMORIA_APPUNTAMENTO" && existing.template) {
+        const vecchio = existing.template.body.includes("con {{operatore}} per {{servizi}}");
+        const data = { ...(vecchio ? { body: t.body } : {}), ...(existing.template.metaTemplateName ? {} : { metaTemplateName: TWILIO_PROMEMORIA_CONTENT_SID }) };
+        if (Object.keys(data).length) await prisma.messageTemplate.update({ where: { id: existing.template.id }, data });
+      }
+      continue;
+    }
+    const tpl = await prisma.messageTemplate.create({ data: { name: t.name, body: t.body, channel: "WHATSAPP", ...(t.key === "PROMEMORIA_APPUNTAMENTO" ? { metaTemplateName: TWILIO_PROMEMORIA_CONTENT_SID } : {}) } });
     await prisma.automation.create({
       data: {
         trigger: t.key,

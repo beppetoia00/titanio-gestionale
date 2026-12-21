@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { runSeed } from "@/lib/seed";
-import { counts, importAgenda, importBase, importClienti, importVendite, lookups, type BaseFiles } from "@/lib/import/wegest";
+import { counts, importAgenda, importBase, importClienti, importProdotti, importVendite, lookups, type BaseFiles } from "@/lib/import/wegest";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -12,6 +12,7 @@ export const maxDuration = 60;
  * Accessibile all'admin loggato (usato da Impostazioni → Migrazione) o con IMPORT_SECRET/CRON_SECRET via Authorization: Bearer …. I dati arrivano a blocchi nel body:
  *  { kind: "seed" }
  *  { kind: "base", files: BaseFiles }
+ *  { kind: "prodotti", files: { prodotti, prodotti_dettaglio } }   ← solo prodotti e listini (costo / prezzo di vendita)
  *  { kind: "clienti", elenco: [...], dettagli: { [legacyId]: dettaglio } }
  *  { kind: "vendite", dettagli: { [legacyId]: dettaglio } }
  *  { kind: "agenda", giorni: { "YYYY-MM-DD": raw } }
@@ -32,6 +33,8 @@ export async function POST(req: Request) {
         return NextResponse.json({ ok: true, seed: await runSeed(prisma), ms: Date.now() - t0 });
       case "base":
         return NextResponse.json({ ok: true, stats: await importBase(prisma, body.files as BaseFiles), ms: Date.now() - t0 });
+      case "prodotti":
+        return NextResponse.json({ ok: true, stats: await importProdotti(prisma, body.files as BaseFiles), ms: Date.now() - t0 });
       case "clienti": {
         const L = await lookups(prisma);
         return NextResponse.json({ ok: true, stats: await importClienti(prisma, L, body.elenco ?? [], body.dettagli ?? {}), ms: Date.now() - t0 });

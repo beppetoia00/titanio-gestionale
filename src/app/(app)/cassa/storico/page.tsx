@@ -79,14 +79,14 @@ export default async function StoricoCassa({
       </form>
 
       <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <div className="card p-4">
-          <p className="text-xs uppercase tracking-wider text-grey">{session.role === "ADMIN" ? "Totale incassato" : "Totale (elettronico)"}</p>
-          <p className="text-2xl font-semibold">{eur(grand)}</p>
+        <div className="card kpi p-4">
+          <p className="kpi-label">{session.role === "ADMIN" ? "Totale incassato" : "Totale (elettronico)"}</p>
+          <p className="kpi-value">{eur(grand)}</p>
         </div>
         {[...totals.entries()].map(([m, v]) => (
-          <div key={m} className="card p-4">
-            <p className="text-xs uppercase tracking-wider text-grey">{PAYMENT_LABEL[m as keyof typeof PAYMENT_LABEL]}</p>
-            <p className="text-2xl font-semibold">{eur(v)}</p>
+          <div key={m} className="card kpi p-4">
+            <p className="kpi-label">{PAYMENT_LABEL[m as keyof typeof PAYMENT_LABEL]}</p>
+            <p className="kpi-value">{eur(v)}</p>
           </div>
         ))}
       </div>

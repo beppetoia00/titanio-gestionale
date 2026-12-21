@@ -92,8 +92,20 @@ export async function rescheduleReminder(appointmentId: string) {
 }
 
 /** Eseguito dal cron: spedisce i messaggi in coda arrivati a scadenza. */
-/** Variabili per i Content Template Twilio: {{1}} = testo completo del messaggio già renderizzato */
-const templateParams = (body: string) => [body];
+/**
+ * Variabili per i template approvati (Twilio Content {{1}}…{{n}} / Meta):
+ * seguono l'ordine in cui i segnaposto compaiono nel testo del modello
+ * (es. {{nome}}, {{data}}, {{ora}}, {{servizi}}; {{operatore}} resta disponibile ma non è usato nel promemoria).
+ */
+const placeholdersInOrder = (body: string) => [...new Set([...body.matchAll(/\{\{\s*(\w+)\s*\}\}/g)].map((m) => m[1]))];
+
+async function templateParamsFor(templateBody: string, m: { relatedEntity: string | null; clientId: string | null }) {
+  const [kind, id] = (m.relatedEntity ?? "").split(":");
+  const ctx: Ctx =
+    kind === "appointment" ? { appointmentId: id } : kind === "sale" ? { saleId: id, clientId: m.clientId ?? undefined } : { clientId: m.clientId ?? id };
+  const { vars } = await varsFor(ctx);
+  return placeholdersInOrder(templateBody).map((k) => vars[k] ?? "");
+}
 
 export async function flushQueue(limit = 100) {
   const due = await prisma.messageLog.findMany({
@@ -112,8 +124,9 @@ export async function flushQueue(limit = 100) {
       }
     }
     // se l'automazione usa un template approvato (Meta: nome, Twilio: Content SID HX…), lo passa al provider
-    const tpl = m.trigger ? (await prisma.automation.findUnique({ where: { trigger: m.trigger }, include: { template: true } }))?.template?.metaTemplateName ?? undefined : undefined;
-    const r = await sendWhatsApp(m.to, m.body, tpl ? { templateName: tpl, params: templateParams(m.body) } : undefined);
+    const auto = m.trigger ? await prisma.automation.findUnique({ where: { trigger: m.trigger }, include: { template: true } }) : null;
+    const tpl = auto?.template?.metaTemplateName || undefined;
+    const r = await sendWhatsApp(m.to, m.body, tpl && auto?.template ? { templateName: tpl, params: await templateParamsFor(auto.template.body, m) } : undefined);
     await prisma.messageLog.update({
       where: { id: m.id },
       data: r.ok ? { status: "INVIATO", sentAt: new Date(), providerId: r.providerId } : { status: "ERRORE", error: r.error },

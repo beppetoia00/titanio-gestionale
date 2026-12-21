@@ -9,6 +9,13 @@ type Bundle = {
   clienti: { elenco: { ID: string | number }[]; dettagli: Record<string, unknown> };
   agenda: Record<string, unknown>;
 };
+/** Pacchetto ridotto con i soli prodotti e listini (formato "titanio-listino-1") */
+type Listino = { formato: string; prodotti: unknown; prodotti_dettaglio: Record<string, unknown> };
+
+async function leggiPacchetto(file: File): Promise<Bundle | Listino> {
+  const stream = file.stream().pipeThrough(new DecompressionStream("gzip"));
+  return (await new Response(stream).json()) as Bundle | Listino;
+}
 
 const chunk = <T,>(arr: T[], n: number) => Array.from({ length: Math.ceil(arr.length / n) }, (_, i) => arr.slice(i * n, i * n + n));
 
@@ -38,6 +45,35 @@ export function MigrationUploader() {
     throw new Error("impossibile");
   }
 
+  /** Aggiorna solo prodotti e listini (costo e prezzo di vendita) da un pacchetto completo o dal pacchetto "listino" */
+  async function runProdotti(file: File) {
+    setRunning(true);
+    setDone(false);
+    setLog([]);
+    setProgress(0);
+    try {
+      say(`Lettura di ${file.name} (${(file.size / 1024 / 1024).toFixed(1)} MB)…`);
+      const pk = await leggiPacchetto(file);
+      let files: { prodotti: unknown; prodotti_dettaglio: unknown };
+      if (pk.formato === "titanio-listino-1") files = pk as Listino;
+      else if (pk.formato === "titanio-wegest-1") {
+        const b = (pk as Bundle).base;
+        files = { prodotti: b.prodotti, prodotti_dettaglio: b.prodotti_dettaglio };
+      } else throw new Error("Formato del pacchetto non riconosciuto");
+      setProgress(40);
+      say("Aggiornamento prodotti: costo (prezzo di acquisto) e prezzo di vendita…");
+      const r = await post({ kind: "prodotti", files });
+      setProgress(100);
+      say(`Completato: ${JSON.stringify(r.stats)} prodotti aggiornati`);
+      setDone(true);
+      router.refresh();
+    } catch (e) {
+      say(`Errore: ${(e as Error).message}`);
+    } finally {
+      setRunning(false);
+    }
+  }
+
   async function run(file: File) {
     setRunning(true);
     setDone(false);
@@ -46,8 +82,7 @@ export function MigrationUploader() {
     setProgress(0);
     try {
       say(`Lettura di ${file.name} (${(file.size / 1024 / 1024).toFixed(1)} MB)…`);
-      const stream = file.stream().pipeThrough(new DecompressionStream("gzip"));
-      const bundle = (await new Response(stream).json()) as Bundle;
+      const bundle = (await leggiPacchetto(file)) as Bundle;
       if (bundle.formato !== "titanio-wegest-1") throw new Error("Formato del pacchetto non riconosciuto");
       const elenco = bundle.clienti.elenco;
       const clientiParts = chunk(elenco, 100);
@@ -113,6 +148,33 @@ export function MigrationUploader() {
           Scegli il pacchetto dati
           <input type="file" accept=".gz,application/gzip" className="hidden" disabled={running} onChange={(e) => e.target.files?.[0] && run(e.target.files[0])} />
         </label>
+        <label className={`btn-outline cursor-pointer ${running ? "pointer-events-none opacity-50" : ""}`} title="Aggiorna solo i prodotti: costo e prezzo di vendita. Accetta il pacchetto completo o il pacchetto listino.">
+          Aggiorna solo prodotti e listini
+          <input type="file" accept=".gz,application/gzip" className="hidden" disabled={running} onChange={(e) => e.target.files?.[0] && runProdotti(e.target.files[0])} />
+        </label>
+        <button
+          className="btn-outline"
+          disabled={running}
+          title="Riallinea utenti base, modelli e automazioni WhatsApp (non tocca clienti, vendite e agenda)"
+          onClick={async () => {
+            setRunning(true);
+            setDone(false);
+            setLog([]);
+            try {
+              say("Allineamento modelli e automazioni WhatsApp…");
+              await post({ kind: "seed" });
+              say("Completato: modelli WhatsApp allineati (promemoria collegato al template Twilio).");
+              setDone(true);
+              router.refresh();
+            } catch (e) {
+              say(`Errore: ${(e as Error).message}`);
+            } finally {
+              setRunning(false);
+            }
+          }}
+        >
+          Allinea modelli WhatsApp
+        </button>
         {running && (
           <button className="btn-outline" onClick={() => (stop.current = true)}>
             Interrompi

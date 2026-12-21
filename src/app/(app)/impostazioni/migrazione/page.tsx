@@ -23,9 +23,9 @@ export default async function MigrazionePage() {
             ["Appuntamenti", c.appuntamenti],
             ["Prodotti", c.prodotti],
           ].map(([l, v]) => (
-            <div key={String(l)} className="rounded-xl bg-cream px-4 py-3">
-              <p className="text-[10px] uppercase tracking-wider text-grey">{l} nel gestionale</p>
-              <p className="text-2xl font-semibold">{v}</p>
+            <div key={String(l)} className="kpi rounded-xl bg-cream px-4 py-3">
+              <p className="kpi-label">{l} nel gestionale</p>
+              <p className="kpi-value">{v}</p>
             </div>
           ))}
         </div>

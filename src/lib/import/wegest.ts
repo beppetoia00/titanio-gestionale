@@ -26,8 +26,28 @@ export type BaseFiles = {
   prodotti_dettaglio?: Record<string, Json>;
 };
 
+/**
+ * Converte un importo WeGest in numero. Gestisce sia il formato italiano
+ * ("1.020,50", "27,45") sia quello JS/US usato da alcuni campi ("25.00", "1,100.00").
+ */
 export const money = (s: unknown) => {
-  const n = parseFloat(String(s ?? "0").replace(/\./g, "").replace(",", "."));
+  if (typeof s === "number") return Number.isFinite(s) ? s : 0;
+  const raw = String(s ?? "0").trim().replace(/[€\s]/g, "");
+  if (!raw) return 0;
+  const lastComma = raw.lastIndexOf(",");
+  const lastDot = raw.lastIndexOf(".");
+  let norm: string;
+  if (lastComma >= 0 && lastDot >= 0) {
+    // entrambi presenti: l'ultimo separatore è quello decimale
+    norm = lastComma > lastDot ? raw.replace(/\./g, "").replace(",", ".") : raw.replace(/,/g, "");
+  } else if (lastComma >= 0) {
+    norm = raw.replace(/\./g, "").replace(",", ".");
+  } else if (lastDot >= 0) {
+    // solo punto: "25.00" è decimale, "1.020" (tre cifre dopo il punto, nessun'altra cifra decimale) è migliaia
+    const after = raw.length - lastDot - 1;
+    norm = after === 3 && (raw.match(/\./g) ?? []).length === 1 && raw.length > 4 ? raw.replace(/\./g, "") : raw;
+  } else norm = raw;
+  const n = parseFloat(norm);
   return Number.isFinite(n) ? n : 0;
 };
 export const pct = (s: unknown) => money(String(s ?? "0").replace("%", ""));
@@ -161,6 +181,12 @@ export async function importBase(prisma: PrismaClient, F: BaseFiles, stats: Stat
     });
     bump(stats, "spese");
   }
+  await importProdotti(prisma, F, stats);
+  return stats;
+}
+
+/** Prodotti e listini (costo = Prezzo_di_acquisto, vendita = Prezzo). Idempotente: aggiorna i prezzi dei prodotti già presenti. */
+export async function importProdotti(prisma: PrismaClient, F: Pick<BaseFiles, "prodotti" | "prodotti_dettaglio">, stats: Stats = {}) {
   const prodFile = F.prodotti;
   const prodotti: any[] = prodFile?.Prodotti ?? (Array.isArray(prodFile) ? prodFile : []);
   const pcats = await prisma.productCategory.findMany();
@@ -178,8 +204,9 @@ export async function importBase(prisma: PrismaClient, F: BaseFiles, stats: Stat
       unit: det.Unita || null,
       categoryId: pcats.find((c) => c.legacyId === String(det.ID_categoria) || c.name === p.C)?.id ?? null,
       supplierId: sups.find((c) => c.legacyId === String(det.ID_fornitore) || c.name === p.F)?.id ?? null,
+      // Prezzo_di_acquisto / PA = costo (acquisto), Prezzo / P = prezzo di vendita (formato italiano "27,45")
       purchasePrice: money(det.Prezzo_di_acquisto ?? p.PA),
-      salePrice: money(p.PJ ?? det.Prezzo ?? p.P),
+      salePrice: money(det.Prezzo ?? p.P ?? p.PJ),
       vat: parseInt(p.Iva ?? det.Iva ?? "22") || 22,
       stock: parseInt(det.Quantita_in_magazzino ?? p.Q ?? "0") || 0,
       minStock: parseInt(det.Sottoscorta ?? p.So ?? "0") || 0,

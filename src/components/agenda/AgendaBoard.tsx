@@ -17,6 +17,7 @@ type Appt = {
   clientId: string | null;
   clientName: string;
   clientMobile: string | null;
+  isNew?: boolean; // primo appuntamento in assoluto del cliente
   clientNote: string | null;
   operatorId: string | null;
   startAt: string;
@@ -56,8 +57,16 @@ export function AgendaBoard(props: {
   const close = hours?.f2?.fine || hours?.f1?.fine || "20:00";
   const [oh, om] = open.split(":").map(Number);
   const [ch, cm] = close.split(":").map(Number);
-  const startMin = Math.max(0, oh * 60 + om - 60);
-  const endMin = Math.min(24 * 60, ch * 60 + cm + 60);
+  // La griglia parte dall'orario di apertura del salone (es. 10:00) e arriva alla chiusura;
+  // si allarga solo se un appuntamento del giorno cade fuori orario.
+  const minOf = (iso: string) => {
+    const d = new Date(iso);
+    return d.getHours() * 60 + d.getMinutes();
+  };
+  const firstAppt = Math.min(...props.appointments.map((a) => minOf(a.startAt)), Infinity);
+  const lastAppt = Math.max(...props.appointments.map((a) => minOf(a.endAt)), -Infinity);
+  const startMin = Math.max(0, Math.min(oh * 60 + om, Number.isFinite(firstAppt) ? Math.floor(firstAppt / props.step) * props.step : Infinity));
+  const endMin = Math.min(24 * 60, Math.max(ch * 60 + cm, Number.isFinite(lastAppt) ? Math.ceil(lastAppt / props.step) * props.step : -Infinity));
   const slotH = 22; // px per step
   const slots = Math.ceil((endMin - startMin) / props.step);
   const pxPerMin = slotH / props.step;
@@ -226,9 +235,12 @@ export function AgendaBoard(props: {
                     }}
                     className="absolute left-0.5 right-0.5 cursor-pointer overflow-hidden rounded-md px-2 py-1 text-xs text-white shadow-sm transition hover:brightness-95"
                     style={{ top, height: h - 2, background: bg }}
-                    title={`${a.clientName} · ${a.services.map((x) => x.name).join(", ")}`}
+                    title={`${a.clientName}${a.isNew ? " (nuovo cliente)" : ""} · ${a.services.map((x) => x.name).join(", ")}`}
                   >
-                    <p className="truncate font-semibold capitalize drop-shadow">{a.clientName}</p>
+                    <p className="flex items-center gap-1 truncate font-semibold capitalize drop-shadow">
+                      {a.isNew && <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-gold ring-2 ring-white/90" aria-label="Nuovo cliente" />}
+                      <span className="truncate">{a.clientName}</span>
+                    </p>
                     <p className="truncate opacity-90">{a.services.map((x) => x.name).join(", ")}</p>
                     {a.status === "IN_LAVORAZIONE" && <span className="absolute right-1 top-1 h-2 w-2 animate-pulse rounded-full bg-white" />}
                   </div>
@@ -250,7 +262,13 @@ export function AgendaBoard(props: {
               {props.operators.find((o) => o.id === selected.operatorId)?.name}
             </p>
             <p>{selected.services.map((s) => s.name).join(", ")}</p>
-            {selected.clientNote && <p className="rounded-lg bg-gold/15 px-3 py-2 text-xs">{selected.clientNote}</p>}
+            {selected.isNew && (
+              <p className="inline-flex items-center gap-2 rounded-full bg-gold/20 px-3 py-1 text-xs font-medium">
+                <span className="h-2 w-2 rounded-full bg-gold" />
+                Nuovo cliente: è il suo primo appuntamento
+              </p>
+            )}
+            {selected.clientNote &&<p className="rounded-lg bg-gold/15 px-3 py-2 text-xs">{selected.clientNote}</p>}
             {selected.notes && <p className="text-grey">{selected.notes}</p>}
             <p className="text-xs text-grey">
               Stato: {STATUS_LABEL[selected.status]} · Promemoria WhatsApp: {selected.reminderSentAt ? `inviato ${format(parseISO(selected.reminderSentAt), "d/MM HH:mm")}` : "in programma"}

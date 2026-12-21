@@ -152,10 +152,10 @@ export default async function Dashboard() {
 
 function Stat({ label, value, hint, accent }: { label: string; value: string; hint?: string; accent?: boolean }) {
   return (
-    <div className="card relative overflow-hidden p-5">
+    <div className="card kpi relative overflow-hidden p-5">
       <span className={`absolute right-4 top-4 h-3 w-3 rounded-full ${accent ? "bg-gold" : "bg-sand"}`} />
-      <p className="text-xs uppercase tracking-wider text-grey">{label}</p>
-      <p className="mt-2 text-3xl font-medium">{value}</p>
+      <p className="kpi-label pr-5">{label}</p>
+      <p className="kpi-value mt-2 font-medium">{value}</p>
       {hint && <p className="mt-1 text-xs text-grey">{hint}</p>}
     </div>
   );

@@ -21,6 +21,7 @@ type Appt = {
   clientMobile: string | null;
   isNew?: boolean; // primo appuntamento in assoluto del cliente
   clientNote: string | null;
+  blacklist?: boolean; // solo admin: cliente in blacklist
   operatorId: string | null;
   startAt: string;
   endAt: string;
@@ -233,7 +234,7 @@ export function AgendaBoard(props: {
                 const top = (s.getHours() * 60 + s.getMinutes() - startMin) * pxPerMin;
                 const h = Math.max(slotH, differenceInMinutes(e, s) * pxPerMin);
                 const done = a.status === "COMPLETATO";
-                const bg = done ? "#c8c8c8" : a.color ?? o.color ?? "#c9a75a";
+                const bg = a.blacklist ? "#000000" : done ? "#c8c8c8" : a.color ?? o.color ?? "#c9a75a";
                 return (
                   <div
                     key={a.id}
@@ -245,11 +246,12 @@ export function AgendaBoard(props: {
                     }}
                     className="absolute left-0.5 right-0.5 cursor-pointer overflow-hidden rounded-md px-2 py-1 text-xs text-white shadow-sm transition hover:brightness-95"
                     style={{ top, height: h - 2, background: bg }}
-                    title={`${a.clientName}${a.isNew ? " (nuovo cliente)" : ""} · ${a.services.map((x) => x.name).join(", ")}`}
+                    title={`${a.clientName}${a.isNew ? " (nuovo cliente)" : ""}${a.blacklist ? " · BLACKLIST" : ""} · ${a.services.map((x) => x.name).join(", ")}`}
                   >
                     <p className="flex items-center gap-1 truncate font-semibold capitalize drop-shadow">
                       {a.isNew && <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-gold ring-2 ring-white/90" aria-label="Nuovo cliente" />}
                       <span className="truncate">{a.clientName}</span>
+                      {a.blacklist && <span className="ml-auto shrink-0 rounded bg-danger/20 px-1 text-[9px] font-black uppercase tracking-widest text-red-500">Blacklist</span>}
                     </p>
                     <p className="truncate opacity-90">{a.services.map((x) => x.name).join(", ")}</p>
                     {a.status === "IN_LAVORAZIONE" && <span className="absolute right-1 top-1 h-2 w-2 animate-pulse rounded-full bg-white" />}
@@ -272,6 +274,7 @@ export function AgendaBoard(props: {
               {props.operators.find((o) => o.id === selected.operatorId)?.name}
             </p>
             <p>{selected.services.map((s) => s.name).join(", ")}</p>
+            {selected.blacklist && <p className="rounded-lg bg-black px-3 py-2 text-xs font-black uppercase tracking-widest text-red-500">⚠ Cliente in blacklist</p>}
             {selected.isNew && (
               <p className="inline-flex items-center gap-2 rounded-full bg-gold/20 px-3 py-1 text-xs font-medium">
                 <span className="h-2 w-2 rounded-full bg-gold" />

@@ -280,6 +280,7 @@ model Client {
   fidelityCard        String?
   notes               String?
   showNoteInCassa     Boolean   @default(false)
+  blacklist           Boolean   @default(false) // visibile solo all'amministratore: evidenzia le prenotazioni in agenda
   // fatturazione
   billingType         String?   // Persona | Azienda
   companyName         String?

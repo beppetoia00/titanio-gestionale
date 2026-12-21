@@ -23,7 +23,7 @@ export default async function AgendaPage({
     prisma.service.findMany({ where: { active: true }, include: { category: true }, orderBy: [{ category: { name: "asc" } }, { name: "asc" }] }),
     prisma.appointment.findMany({
       where: { startAt: { gte: startOfDay(day), lte: endOfDay(day) } },
-      include: { client: { select: { id: true, firstName: true, lastName: true, mobile: true, notes: true, showNoteInCassa: true } }, services: true, operator: true },
+      include: { client: { select: { id: true, firstName: true, lastName: true, mobile: true, notes: true, showNoteInCassa: true, blacklist: true } }, services: true, operator: true },
       orderBy: { startAt: "asc" },
     }),
     cliente ? prisma.client.findUnique({ where: { id: cliente }, select: { id: true, firstName: true, lastName: true, mobile: true } }) : null,
@@ -55,6 +55,7 @@ export default async function AgendaPage({
         clientMobile: showContacts ? a.client?.mobile ?? null : null,
         isNew: !!a.clientId && !conStorico.has(a.clientId),
         clientNote: a.client?.showNoteInCassa ? a.client.notes : null,
+        blacklist: session.role === "ADMIN" && !!a.client?.blacklist,
         operatorId: a.operatorId,
         startAt: a.startAt.toISOString(),
         endAt: a.endAt.toISOString(),

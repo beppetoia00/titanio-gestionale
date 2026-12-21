@@ -16,13 +16,13 @@ export async function GET(req: Request) {
   const [futuri, passati] = await Promise.all([
     prisma.appointment.findMany({
       where: { startAt: { gte: now }, status: { not: "ANNULLATO" }, OR: [{ client: clientMatch }, { clientName: { contains: q, mode: "insensitive" } }] },
-      include: { client: { select: { firstName: true, lastName: true } }, operator: { select: { name: true } }, services: { select: { name: true } } },
+      include: { client: { select: { firstName: true, lastName: true, blacklist: true } }, operator: { select: { name: true } }, services: { select: { name: true } } },
       orderBy: { startAt: "asc" },
       take: 10,
     }),
     prisma.appointment.findMany({
       where: { startAt: { lt: now }, status: { not: "ANNULLATO" }, OR: [{ client: clientMatch }, { clientName: { contains: q, mode: "insensitive" } }] },
-      include: { client: { select: { firstName: true, lastName: true } }, operator: { select: { name: true } }, services: { select: { name: true } } },
+      include: { client: { select: { firstName: true, lastName: true, blacklist: true } }, operator: { select: { name: true } }, services: { select: { name: true } } },
       orderBy: { startAt: "desc" },
       take: 10,
     }),
@@ -34,6 +34,7 @@ export async function GET(req: Request) {
     operator: a.operator?.name ?? "",
     services: a.services.map((s) => s.name).join(", "),
     status: a.status,
+    blacklist: session.role === "ADMIN" && !!a.client?.blacklist,
   });
   return NextResponse.json({ futuri: futuri.map(map), passati: passati.map(map) });
 }

@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search } from "lucide-react";
 
-type Hit = { id: string; firstName: string; lastName: string; mobile: string | null };
+type Hit = { id: string; firstName: string; lastName: string; mobile: string | null; blacklist?: boolean };
 
 export function ClientSearch({ onPick, placeholder }: { onPick?: (c: Hit) => void; placeholder?: string }) {
   const [q, setQ] = useState("");
@@ -53,8 +53,9 @@ export function ClientSearch({ onPick, placeholder }: { onPick?: (c: Hit) => voi
                 }}
                 className="flex w-full items-center justify-between px-4 py-2 text-left text-sm hover:bg-cream"
               >
-                <span className="font-medium capitalize">
+                <span className="flex items-center gap-2 font-medium capitalize">
                   {h.lastName} {h.firstName}
+                  {h.blacklist && <span className="rounded bg-black px-1.5 py-0.5 text-[9px] font-black uppercase tracking-widest text-red-500">Blacklist</span>}
                 </span>
                 <span className="text-xs text-grey">{h.mobile}</span>
               </button>

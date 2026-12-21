@@ -24,6 +24,7 @@ const schema = z.object({
   fidelityCard: z.string().optional(),
   notes: z.string().optional(),
   showNoteInCassa: z.coerce.boolean().optional(),
+  blacklist: z.coerce.boolean().optional(),
   sourceId: z.string().optional(),
   preferredOperatorId: z.string().optional(),
   privacyAccepted: z.coerce.boolean().optional(),
@@ -77,7 +78,7 @@ export async function createClient(formData: FormData) {
   if (!parsed.success) redirect(`/clienti/nuovo?error=${encodeURIComponent(parsed.error.issues[0].message)}`);
   const data = toData(parsed.data);
   const client = await prisma.client.create({
-    data: { ...data, privacyDate: data.privacyAccepted ? new Date() : null },
+    data: { ...data, blacklist: !!parsed.data.blacklist, privacyDate: data.privacyAccepted ? new Date() : null },
   });
   await fireCrmEvent("client.created", client.id);
   await enqueueAutomation("BENVENUTO", { clientId: client.id });
@@ -100,6 +101,8 @@ export async function updateClient(id: string, formData: FormData) {
     where: { id },
     data: {
       ...data,
+      // la blacklist la gestisce solo l'amministratore
+      ...(s.role === "ADMIN" ? { blacklist: !!parsed.data.blacklist } : {}),
       privacyDate: data.privacyAccepted ? (prev.privacyDate ?? new Date()) : null,
     },
   });

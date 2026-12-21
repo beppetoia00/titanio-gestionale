@@ -29,7 +29,7 @@ export default async function ModificaCliente({
       <h1 className="text-4xl capitalize">
         Modifica: {client.lastName} {client.firstName}
       </h1>
-      <ClientForm action={action} client={client} operators={operators} sources={sources} error={error} submitLabel="Aggiorna profilo" canEditContacts={contactsVisibleTo(session)} />
+      <ClientForm action={action} client={client} operators={operators} sources={sources} error={error} submitLabel="Aggiorna profilo" canEditContacts={contactsVisibleTo(session)} isAdmin={session.role === "ADMIN"} />
     </div>
   );
 }

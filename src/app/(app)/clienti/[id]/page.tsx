@@ -84,6 +84,7 @@ export default async function SchedaCliente({
               {nextApp && ` · prossimo appuntamento ${format(nextApp.startAt, "d MMM HH:mm", { locale: it })}`}
             </p>
             <div className="mt-2 flex flex-wrap gap-1">
+              {c.blacklist && session.role === "ADMIN" && <span className="badge bg-black font-bold uppercase tracking-wider text-danger">Blacklist</span>}
               {c.tags.map((t) => (
                 <span key={t.tagId} className="badge bg-ivory text-stone">
                   {t.tag.name}

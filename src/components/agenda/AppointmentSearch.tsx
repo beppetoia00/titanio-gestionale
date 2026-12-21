@@ -5,7 +5,7 @@ import { format, parseISO } from "date-fns";
 import { it } from "date-fns/locale";
 import { Search, X } from "lucide-react";
 
-type Hit = { id: string; startAt: string; clientName: string; operator: string; services: string; status: string };
+type Hit = { id: string; startAt: string; clientName: string; operator: string; services: string; status: string; blacklist?: boolean };
 const STATUS: Record<string, string> = { PRENOTATO: "prenotato", CONFERMATO: "confermato", IN_LAVORAZIONE: "in lavorazione", COMPLETATO: "completato", NON_PRESENTATO: "non presentato", ANNULLATO: "annullato" };
 
 /** Cerca appuntamento per nome cliente: mostra futuri e passati; cliccando si va al giorno in agenda */
@@ -48,7 +48,10 @@ export function AppointmentSearch({ onPick }: { onPick: (day: Date, id: string) 
               className="flex w-full items-center justify-between gap-3 rounded-xl border border-ivory px-3 py-2 text-left text-sm hover:border-gold"
             >
               <div className="min-w-0">
-                <p className="truncate font-medium capitalize">{h.clientName}</p>
+                <p className="flex items-center gap-2 truncate font-medium capitalize">
+                  {h.clientName}
+                  {h.blacklist && <span className="rounded bg-black px-1.5 py-0.5 text-[9px] font-black uppercase tracking-widest text-red-500">Blacklist</span>}
+                </p>
                 <p className="truncate text-xs text-grey">{h.services || "—"}</p>
               </div>
               <div className="shrink-0 text-right text-xs">

@@ -21,9 +21,10 @@ export async function GET(req: Request) {
         ],
       })),
     },
-    select: { id: true, firstName: true, lastName: true, mobile: true },
+    select: { id: true, firstName: true, lastName: true, mobile: true, blacklist: true },
     orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
     take: 12,
   });
-  return NextResponse.json(contactsVisibleTo(session) ? hits : hits.map((h) => ({ ...h, mobile: null })));
+  const out = hits.map((h) => ({ ...h, mobile: contactsVisibleTo(session) ? h.mobile : null, blacklist: session.role === "ADMIN" ? h.blacklist : false }));
+  return NextResponse.json(out);
 }

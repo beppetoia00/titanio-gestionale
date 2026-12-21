@@ -55,12 +55,8 @@ export function ChatThread({ messages }: { messages: ChatMsg[] }) {
                 <div className={`relative max-w-[85%] rounded-2xl px-3.5 py-2 text-sm shadow-sm sm:max-w-[70%] ${m.inbound ? "rounded-tl-sm bg-white text-black" : "rounded-tr-sm bg-black text-white"}`}>
                   {m.trigger && <p className={`mb-0.5 text-[10px] font-semibold uppercase tracking-wider ${m.inbound ? "text-gold-dark" : "text-gold"}`}>Automatico · {TRIGGER_LABEL[m.trigger].title}</p>}
                   {!m.inbound && !m.trigger && m.fromName && <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wider text-gold">{m.fromName}</p>}
-                  {m.mediaUrl && (
-                    <a href={m.mediaUrl} target="_blank" rel="noreferrer" className="mb-1 block text-xs underline">
-                      Apri allegato
-                    </a>
-                  )}
-                  <p className="whitespace-pre-wrap break-words">{m.body}</p>
+                  {m.mediaUrl && <Media id={m.id} body={m.body} inbound={m.inbound} />}
+                  {!(m.mediaUrl && /^(📷 Foto|🎤 Messaggio vocale|🎬 Video)$/.test(m.body)) && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
                   <div className={`mt-1 flex items-center justify-end gap-1 text-[10px] ${m.inbound ? "text-grey" : "text-white/70"}`}>
                     {format(d, "HH:mm")}
                     {!m.inbound && <Tick status={m.status} />}
@@ -74,5 +70,34 @@ export function ChatThread({ messages }: { messages: ChatMsg[] }) {
         <div ref={end} />
       </div>
     </div>
+  );
+}
+
+/** Allegato in chat: passa dal gestionale (/api/whatsapp/media) così non serve l'accesso a Twilio. */
+function Media({ id, body, inbound }: { id: string; body: string; inbound: boolean }) {
+  const src = `/api/whatsapp/media/${id}`;
+  if (body.startsWith("📷")) {
+    return (
+      <a href={src} target="_blank" rel="noreferrer" className="mb-1 block">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={src} alt="Foto ricevuta" className="max-h-72 w-auto max-w-full rounded-xl object-cover" loading="lazy" />
+      </a>
+    );
+  }
+  if (body.startsWith("🎤")) {
+    return (
+      <div className="mb-1 min-w-[220px]">
+        <p className={`mb-1 text-[10px] font-semibold uppercase tracking-wider ${inbound ? "text-grey" : "text-white/70"}`}>Messaggio vocale</p>
+        <audio controls preload="metadata" src={src} className="h-9 w-full" />
+      </div>
+    );
+  }
+  if (body.startsWith("🎬")) {
+    return <video controls preload="metadata" src={src} className="mb-1 max-h-72 w-full rounded-xl" />;
+  }
+  return (
+    <a href={src} target="_blank" rel="noreferrer" className="mb-1 block text-xs underline">
+      Apri allegato
+    </a>
   );
 }

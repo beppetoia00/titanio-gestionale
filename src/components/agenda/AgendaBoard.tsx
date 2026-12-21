@@ -2,17 +2,26 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { addDays, format, parseISO, differenceInMinutes, isToday } from "date-fns";
+import { addDays, format, parseISO, differenceInMinutes, isToday, startOfWeek } from "date-fns";
 import { it } from "date-fns/locale";
-import { ChevronLeft, ChevronRight, Plus, X, Printer } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus, X, Printer, CalendarDays, Coffee, CalendarX, CalendarPlus, Maximize2, Minimize2, Trash2 } from "lucide-react";
 import { ClientSearch } from "@/components/ClientSearch";
 import { DateStrip } from "@/components/agenda/DateStrip";
 import { AppointmentSearch } from "@/components/agenda/AppointmentSearch";
 import { saveAppointment, moveAppointmentPart, setAppointmentStatus, deleteAppointment, resizeAppointmentService } from "@/lib/actions/agenda";
+import { addOperatorPause, addOperatorAbsence, addOperatorPresence, deleteOperatorAbsence } from "@/lib/actions/presenze";
 import type { AppointmentStatus } from "@/generated/prisma/client";
 
 type Hours = Record<string, { stato: string; f1?: { inizio: string; fine: string }; f2?: { inizio: string; fine: string } }>;
-type Op = { id: string; name: string; color: string | null; shifts: Record<string, { stato: string; f1?: { inizio: string; fine: string } }> | null };
+type Op = { id: string; name: string; color: string | null; shifts: Record<string, { stato: string; inizio?: string; fine?: string; f1?: { inizio: string; fine: string } }> | null };
+/** Pausa, assenza o presenza (orario diverso) di un operatore in un giorno: dal menu sul nome dell'operatore, come WeGest. */
+type Abs = { id: string; operatorId: string; date: string; status: string; f1Start: string | null; f1End: string | null; f2Start: string | null; f2End: string | null; note: string | null };
+/** Colonna della griglia: un operatore (vista giornaliera) oppure un giorno della settimana di un operatore (vista settimanale). */
+type Col = { key: string; op: Op; day: Date; ymd: string; label: string };
+const toMin = (hm: string) => {
+  const [h, m] = hm.split(":").map(Number);
+  return (h || 0) * 60 + (m || 0);
+};
 type Svc = { id: string; name: string; duration: number; operatorMin: number; price: number; color: string | null; category: string };
 type Appt = {
   id: string;
@@ -113,6 +122,11 @@ function lanesFor(items: { key: string; start: number; end: number }[]) {
 }
 
 const romeFmt = new Intl.DateTimeFormat("it-IT", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit", hour12: false });
+const romeYmdFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Rome", year: "numeric", month: "2-digit", day: "2-digit" });
+/** Giorno (yyyy-MM-dd) nel fuso del salone. */
+function romeYmd(d: string | Date) {
+  return romeYmdFmt.format(typeof d === "string" ? new Date(d) : d);
+}
 function romeMinutes(d: string | Date) {
   const parts = romeFmt.formatToParts(typeof d === "string" ? new Date(d) : d);
   const h = Number(parts.find((x) => x.type === "hour")?.value ?? 0) % 24;
@@ -142,29 +156,51 @@ export function AgendaBoard(props: {
   appointments: Appt[];
   preselected: { id: string; name: string; mobile: string | null } | null;
   openId?: string | null; // appuntamento da aprire subito (da "Cerca appuntamento")
+  view?: "giorno" | "settimana";
+  weekOperatorId?: string | null;
+  absences?: Abs[];
 }) {
   const router = useRouter();
   const day = parseISO(props.day);
-  const dayName = DAYS[day.getDay()];
-  const hours = props.openingHours[dayName];
-  const open = hours?.f1?.inizio ?? "09:00";
-  const close = hours?.f2?.fine || hours?.f1?.fine || "20:00";
-  const [oh, om] = open.split(":").map(Number);
-  const [ch, cm] = close.split(":").map(Number);
+  const ymdDay = format(day, "yyyy-MM-dd");
+  const week = props.view === "settimana";
+  const weekOp = props.operators.find((o) => o.id === props.weekOperatorId) ?? props.operators[0];
+  const absences = props.absences ?? [];
+  const [hidden, setHidden] = useState<Set<string>>(new Set());
+  const ops = props.operators.filter((o) => !hidden.has(o.id));
+  // Colonne: in vista giornaliera una per operatore; in vista settimanale (menu sul nome dell'operatore) una per giorno, lun–dom, di un solo operatore
+  const cols: Col[] =
+    week && weekOp
+      ? Array.from({ length: 7 }, (_, i) => {
+          const d = addDays(startOfWeek(day, { weekStartsOn: 1 }), i);
+          const ymd = format(d, "yyyy-MM-dd");
+          return { key: ymd, op: weekOp, day: d, ymd, label: format(d, "EEEE d", { locale: it }) };
+        })
+      : ops.map((o) => ({ key: o.id, op: o, day, ymd: ymdDay, label: o.name }));
+  const hoursOf = (d: Date) => props.openingHours[DAYS[d.getDay()]];
+  const openDays = (week ? cols.map((c) => c.day) : [day]).filter((d) => hoursOf(d)?.stato !== "chiuso");
+  const daysShown = openDays.length ? openDays : [day];
+  const openMin = Math.min(...daysShown.map((d) => toMin(hoursOf(d)?.f1?.inizio ?? "09:00")));
+  const closeMin = Math.max(
+    ...daysShown.map((d) => {
+      const h = hoursOf(d);
+      return toMin(h?.f2?.fine || h?.f1?.fine || "20:00");
+    }),
+  );
   // La griglia parte dall'orario di apertura del salone (es. 10:00) e arriva alla chiusura;
   // si allarga solo se un appuntamento del giorno cade fuori orario.
   // Minuti dall'inizio giornata nel fuso del salone (Europe/Rome): identici sul server (UTC) e nel browser, così niente differenze di rendering
   const minOf = (iso: string | Date) => romeMinutes(iso);
   const firstAppt = Math.min(...props.appointments.map((a) => minOf(a.startAt)), Infinity);
   const lastAppt = Math.max(...props.appointments.map((a) => minOf(a.endAt)), -Infinity);
-  const startMin = Math.max(0, Math.min(oh * 60 + om, Number.isFinite(firstAppt) ? Math.floor(firstAppt / props.step) * props.step : Infinity));
-  const endMin = Math.min(24 * 60, Math.max(ch * 60 + cm, Number.isFinite(lastAppt) ? Math.ceil(lastAppt / props.step) * props.step : -Infinity));
+  const startMin = Math.max(0, Math.min(openMin, Number.isFinite(firstAppt) ? Math.floor(firstAppt / props.step) * props.step : Infinity));
+  const endMin = Math.min(24 * 60, Math.max(closeMin, Number.isFinite(lastAppt) ? Math.ceil(lastAppt / props.step) * props.step : -Infinity));
   const slotH = 22; // px per step
   const slots = Math.ceil((endMin - startMin) / props.step);
   const pxPerMin = slotH / props.step;
 
   const [editing, setEditing] = useState<Partial<Appt> & { startAt: string; operatorId: string } | null>(
-    props.preselected ? { startAt: atRome(day, oh * 60 + om).toISOString(), operatorId: props.operators[0]?.id ?? "", clientId: props.preselected.id, clientName: props.preselected.name, services: [] } : null,
+    props.preselected ? { startAt: atRome(day, openMin).toISOString(), operatorId: (week ? weekOp?.id : props.operators[0]?.id) ?? "", clientId: props.preselected.id, clientName: props.preselected.name, services: [] } : null,
   );
   const [selected, setSelected] = useState<Appt | null>(null);
   // apre l'appuntamento richiesto da "Cerca appuntamento" (anche quando il giorno è già quello mostrato)
@@ -172,13 +208,14 @@ export function AgendaBoard(props: {
     if (props.openId) setSelected(props.appointments.find((a) => a.id === props.openId) ?? null);
   }, [props.openId, props.appointments]);
   const [pending, start] = useTransition();
-  const go = (d: Date) => router.push(`/agenda?d=${format(d, "yyyy-MM-dd")}`);
+  const viewQs = week && weekOp ? `&vista=settimana&op=${weekOp.id}` : "";
+  const go = (d: Date) => router.push(`/agenda?d=${format(d, "yyyy-MM-dd")}${viewQs}`);
   /**
    * Spostamento "tieni premuto e trascina" di una singola card (un servizio o servizi contigui), come WeGest:
    * dopo una breve pressione la card si stacca ingrandita, segue il dito/mouse e si rilascia in una casella
    * (orario + operatore) oppure su un giorno della striscia in alto. Funziona con mouse e touch.
    */
-  type Drag = { id: string; indexes: number[]; name: string; services: string; color: string; w: number; h: number; dur: number; startMin: number; opId: string | null; x: number; y: number; target: { op: string; min: number } | { day: string } | null };
+  type Drag = { id: string; indexes: number[]; name: string; services: string; color: string; w: number; h: number; dur: number; startMin: number; day: string; opId: string | null; x: number; y: number; target: { op: string; min: number; day: string } | { op?: undefined; day: string } | null };
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const ghostRef = useRef<HTMLDivElement>(null);
@@ -217,6 +254,7 @@ export function AgendaBoard(props: {
         h: rect.height,
         dur: card.height + card.posa,
         startMin: romeMinutes(parseISO(a.startAt)) + card.offset,
+        day: romeYmd(a.startAt),
         opId: a.operatorId,
         x: x0,
         y: y0,
@@ -233,7 +271,7 @@ export function AgendaBoard(props: {
     const findTarget = (x: number, y: number): Drag["target"] => {
       const el = document.elementFromPoint(x, y) as HTMLElement | null;
       const cell = el?.closest<HTMLElement>("[data-op]");
-      if (cell) return { op: cell.dataset.op!, min: Number(cell.dataset.min) };
+      if (cell) return { op: cell.dataset.op!, min: Number(cell.dataset.min), day: cell.dataset.day ?? ymdDay };
       const dayBtn = el?.closest<HTMLElement>("[data-d]");
       if (dayBtn) return { day: dayBtn.dataset.d! };
       return null;
@@ -261,15 +299,15 @@ export function AgendaBoard(props: {
       let when: Date;
       let opId: string;
       let targetDay: Date | null = null;
-      if ("op" in t) {
-        when = atRome(day, t.min);
+      if (t.op !== undefined) {
+        when = atRome(parseISO(t.day), t.min);
         opId = t.op;
-        if (t.op === d.opId && t.min === d.startMin) return; // rilasciato dov'era
+        if (t.op === d.opId && t.min === d.startMin && t.day === d.day) return; // rilasciato dov'era
       } else {
         targetDay = parseISO(t.day);
         when = atRome(targetDay, d.startMin);
         opId = d.opId ?? props.operators[0]?.id ?? "";
-        if (format(targetDay, "yyyy-MM-dd") === format(day, "yyyy-MM-dd")) return;
+        if (t.day === d.day) return;
       }
       const iso = when.toISOString();
       start(async () => {
@@ -280,7 +318,7 @@ export function AgendaBoard(props: {
           router.refresh();
           return;
         }
-        if (targetDay) go(targetDay);
+        if (targetDay && !cols.some((c) => c.ymd === format(targetDay!, "yyyy-MM-dd"))) go(targetDay);
         else router.refresh();
       });
     };
@@ -358,46 +396,84 @@ export function AgendaBoard(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resizing?.id, resizing?.idx, resizing?.kind]);
 
-  const [hidden, setHidden] = useState<Set<string>>(new Set());
-  const ops = props.operators.filter((o) => !hidden.has(o.id));
-
-
-  const byOp = useMemo(() => {
+  const byCol = useMemo(() => {
     const m = new Map<string, Appt[]>();
     for (const a of props.appointments) {
       if (a.status === "ANNULLATO") continue;
-      const k = a.operatorId ?? "none";
+      const k = week ? romeYmd(a.startAt) : a.operatorId ?? "none";
       m.set(k, [...(m.get(k) ?? []), a]);
     }
     return m;
-  }, [props.appointments]);
+  }, [props.appointments, week]);
 
   const totals = useMemo(() => {
     const act = props.appointments.filter((a) => a.status !== "ANNULLATO");
     return { n: act.length, done: act.filter((a) => a.status === "COMPLETATO").length, lost: props.appointments.filter((a) => a.status === "NON_PRESENTATO").length };
   }, [props.appointments]);
 
-  const onCellClick = (opId: string, minutes: number) => {
-    const s = atRome(day, minutes);
-    setEditing({ startAt: s.toISOString(), operatorId: opId, services: [] });
+  const onCellClick = (col: Col, minutes: number) => {
+    const s = atRome(col.day, minutes);
+    setEditing({ startAt: s.toISOString(), operatorId: col.op.id, services: [] });
   };
 
-  const isOff = (op: Op, min: number) => {
-    const sh = op.shifts?.[dayName];
+  // pause / assenze / presenze registrate per la colonna (operatore + giorno)
+  const absOf = (col: Col) => absences.filter((a) => a.operatorId === col.op.id && a.date === col.ymd);
+  const inRange = (min: number, from?: string | null, to?: string | null) => !!from && !!to && min >= toMin(from) && min < toMin(to);
+  const pauseAt = (col: Col, min: number) => absOf(col).find((a) => a.status === "pausa" && inRange(min, a.f1Start, a.f1End));
+  /** Fuori turno: assenza della giornata, orario di presenza diverso, oppure turno settimanale. Le caselle restano prenotabili, con conferma. */
+  const isOff = (col: Col, min: number) => {
+    if (hoursOf(col.day)?.stato === "chiuso") return true; // salone chiuso (es. domenica nella vista settimanale)
+    const abs = absOf(col);
+    if (abs.some((a) => a.status === "assente")) return true;
+    const pres = abs.find((a) => a.status === "presente");
+    if (pres) return !(inRange(min, pres.f1Start, pres.f1End) || inRange(min, pres.f2Start, pres.f2End));
+    const sh = col.op.shifts?.[DAYS[col.day.getDay()]];
     if (!sh) return false;
     if (sh.stato === "assente") return true;
-    if (!sh.f1?.inizio) return false;
-    const [a, b] = sh.f1.inizio.split(":").map(Number);
-    const [c, d] = sh.f1.fine.split(":").map(Number);
-    return min < a * 60 + b || min >= c * 60 + d;
+    const ini = sh.inizio ?? sh.f1?.inizio;
+    const fine = sh.fine ?? sh.f1?.fine;
+    if (!ini || !fine) return false;
+    return min < toMin(ini) || min >= toMin(fine);
   };
+  const offReason = (col: Col) => {
+    const a = absOf(col).find((x) => x.status === "assente");
+    if (a) return `${col.op.name} è assente ${week ? col.label : "in questa giornata"}${a.note ? ` (${a.note})` : ""}`;
+    if (hoursOf(col.day)?.stato === "chiuso") return `Il salone è chiuso ${week ? col.label : "in questa giornata"}`;
+    return `${col.op.name} non è in turno a quest'ora`;
+  };
+
+  // menu sul nome dell'operatore (come WeGest): vista settimanale, pausa, assenza, presenza, espandi colonna
+  const [menu, setMenu] = useState<{ col: Col; x: number; y: number } | null>(null);
+  const [form, setForm] = useState<{ kind: "pausa" | "assenza" | "presenza"; col: Col } | null>(null);
+  const [absSel, setAbsSel] = useState<{ abs: Abs; col: Col } | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const openMenu = (e: React.MouseEvent<HTMLElement>, col: Col) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    const w = 280;
+    setMenu({ col, x: Math.max(8, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - w - 8)), y: r.bottom + 6 });
+  };
+  useEffect(() => {
+    if (!menu) return;
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setMenu(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [menu]);
+  const toggleExpand = (key: string) => {
+    const n = new Set(expanded);
+    if (n.has(key)) n.delete(key);
+    else n.add(key);
+    setExpanded(n);
+  };
+  const ABS_TITLE: Record<string, string> = { pausa: "Pausa", assente: "Assenza", presente: "Presenza" };
 
   const nowMin = romeMinutes(new Date());
 
   return (
     <div className="-m-3 flex h-[calc(100dvh-53px)] flex-col sm:-m-4 sm:h-[calc(100dvh-61px)] lg:-m-6">
       {/* nastro mesi / giorni */}
-      <DateStrip day={day} openingHours={props.openingHours} onPick={go} dragging={!!drag} overDay={drag?.target && "day" in drag.target ? drag.target.day : null} />
+      <DateStrip day={day} openingHours={props.openingHours} onPick={go} dragging={!!drag} overDay={drag?.target && drag.target.op === undefined ? drag.target.day : null} />
       {/* barra date */}
       <div className="no-print flex flex-wrap items-center gap-2 border-b border-sand/60 bg-white px-3 py-2 sm:px-4">
         <button onClick={() => go(addDays(day, -1))} className="btn-ghost px-2">
@@ -412,8 +488,19 @@ export function AgendaBoard(props: {
         <input type="date" value={format(day, "yyyy-MM-dd")} onChange={(e) => e.target.value && go(parseISO(e.target.value))} className="input hidden w-44 py-1.5 sm:block" />
         <AppointmentSearch onPick={(d, id) => router.push(`/agenda?d=${format(d, "yyyy-MM-dd")}&apri=${id}`)} />
         <h1 className="ml-1 whitespace-nowrap text-lg capitalize sm:ml-2 sm:text-2xl">
-          <span className="sm:hidden">{format(day, "EEE d MMM", { locale: it })}</span>
-          <span className="hidden sm:inline">{format(day, "EEEE d MMMM yyyy", { locale: it })}</span>
+          {week ? (
+            <>
+              <span className="sm:hidden">{format(cols[0].day, "d MMM", { locale: it })} – {format(cols[6].day, "d MMM", { locale: it })}</span>
+              <span className="hidden sm:inline">
+                Settimana {format(cols[0].day, "d MMMM", { locale: it })} – {format(cols[6].day, "d MMMM yyyy", { locale: it })}
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="sm:hidden">{format(day, "EEE d MMM", { locale: it })}</span>
+              <span className="hidden sm:inline">{format(day, "EEEE d MMMM yyyy", { locale: it })}</span>
+            </>
+          )}
         </h1>
         <div className="ml-auto flex items-center gap-2 text-xs text-grey">
           <div className="hidden items-center gap-2 md:flex">
@@ -421,6 +508,26 @@ export function AgendaBoard(props: {
             <span className="badge bg-ok/10 text-ok">{totals.done} completati</span>
             {totals.lost > 0 && <span className="badge bg-danger/10 text-danger">{totals.lost} persi</span>}
           </div>
+          {week && weekOp && (
+            <>
+              <select
+                aria-label="Operatore della vista settimanale"
+                value={weekOp.id}
+                onChange={(e) => router.push(`/agenda?d=${ymdDay}&vista=settimana&op=${e.target.value}`)}
+                className="input w-auto py-1.5 text-xs font-semibold uppercase"
+              >
+                {props.operators.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+              <button onClick={() => router.push(`/agenda?d=${ymdDay}`)} className="btn-outline py-1.5 text-xs">
+                Vista giornaliera
+              </button>
+            </>
+          )}
+          {!week && (
           <details className="relative">
             <summary className="btn-outline cursor-pointer list-none py-1.5 text-xs">Operatori</summary>
             <div className="card absolute right-0 z-30 mt-1 w-48 p-2">
@@ -441,12 +548,13 @@ export function AgendaBoard(props: {
               ))}
             </div>
           </details>
+          )}
           <span className="hidden sm:block">
             <button onClick={() => window.print()} className="btn-ghost px-2">
               <Printer size={16} />
             </button>
           </span>
-          <button onClick={() => setEditing({ startAt: atRome(day, oh * 60 + om).toISOString(), operatorId: ops[0]?.id ?? "", services: [] })} className="btn-primary px-3 py-1.5 text-xs sm:px-5">
+          <button onClick={() => setEditing({ startAt: atRome(day, openMin).toISOString(), operatorId: (week ? weekOp?.id : ops[0]?.id) ?? "", services: [] })} className="btn-primary px-3 py-1.5 text-xs sm:px-5">
             <Plus size={14} /> <span className="hidden sm:inline">Appuntamento</span><span className="sm:hidden">Nuovo</span>
           </button>
         </div>
@@ -454,14 +562,45 @@ export function AgendaBoard(props: {
 
       {/* griglia */}
       <div className="relative flex-1 overflow-auto bg-white">
-        <div className="agenda-grid min-w-max" style={{ ["--ops" as string]: ops.length, ["--slot-h" as string]: `${slotH}px` }}>
+        <div
+          className="agenda-grid min-w-max"
+          style={{
+            ["--ops" as string]: cols.length,
+            ["--cols" as string]: cols.map((c) => (expanded.has(c.key) ? "minmax(340px, 2.4fr)" : "minmax(140px, 1fr)")).join(" "),
+            ["--slot-h" as string]: `${slotH}px`,
+          }}
+        >
           <div className="sticky top-0 z-20 border-b border-sand bg-white" />
-          {ops.map((o) => (
-            <div key={o.id} className="sticky top-0 z-20 flex items-center justify-center gap-2 border-b border-l border-sand bg-white py-2 text-sm font-semibold uppercase tracking-wider">
-              <span className="h-2.5 w-2.5 rounded-full" style={{ background: o.color ?? "#c9a75a" }} />
-              {o.name}
-            </div>
-          ))}
+          {cols.map((c) => {
+            const abs = absOf(c);
+            const assente = abs.find((a) => a.status === "assente");
+            const pres = abs.find((a) => a.status === "presente");
+            const chip = assente ?? pres ?? null;
+            return (
+              <div key={c.key} className={`sticky top-0 z-20 border-b border-l border-sand ${menu?.col.key === c.key ? "bg-cream" : "bg-white"}`}>
+                <button
+                  type="button"
+                  data-op-header={c.op.id}
+                  onClick={(e) => openMenu(e, c)}
+                  title="Vista settimanale · Aggiungi pausa · Aggiungi assenza · Aggiungi presenza · Espandi colonna"
+                  className={`flex w-full items-center justify-center gap-2 px-2 py-2 text-sm font-semibold uppercase tracking-wider hover:bg-cream ${week && isToday(c.day) ? "text-gold" : ""}`}
+                >
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: c.op.color ?? "#c9a75a" }} />
+                  <span className="truncate">{c.label}</span>
+                </button>
+                {chip && (
+                  <button
+                    type="button"
+                    onClick={() => setAbsSel({ abs: chip, col: c })}
+                    title={chip.note ?? undefined}
+                    className={`-mt-1.5 mb-1 block w-full truncate px-2 text-center text-[10px] font-semibold ${assente ? "text-danger" : "text-gold"}`}
+                  >
+                    {assente ? `Assente${assente.note ? ` · ${assente.note}` : ""}` : `Presenza ${pres!.f1Start}–${pres!.f1End}${pres!.f2Start ? ` · ${pres!.f2Start}–${pres!.f2End}` : ""}`}
+                  </button>
+                )}
+              </div>
+            );
+          })}
 
           {/* colonna orari */}
           <div className="relative">
@@ -476,26 +615,54 @@ export function AgendaBoard(props: {
             })}
           </div>
 
-          {ops.map((o) => (
-            <div key={o.id} className="relative border-l border-ivory">
+          {cols.map((c) => {
+            const o = c.op;
+            const pauses = absOf(c).filter((a) => a.status === "pausa" && a.f1Start && a.f1End);
+            return (
+            <div key={c.key} className="relative border-l border-ivory">
               {Array.from({ length: slots }).map((_, i) => {
                 const m = startMin + i * props.step;
-                const off = isOff(o, m);
+                const off = isOff(c, m);
+                const pause = pauseAt(c, m);
                 return (
                   <div
                     key={i}
                     data-op={o.id}
                     data-min={m}
-                    onClick={() => !off && !suppressClick.current && onCellClick(o.id, m)}
-                    className={`agenda-cell cursor-pointer ${m % 60 === 0 ? "hour" : ""} ${off ? "bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,#efe9df_6px,#efe9df_8px)]" : "hover:bg-cream"} ${
-                      drag?.target && "op" in drag.target && drag.target.op === o.id && m >= drag.target.min && m < drag.target.min + drag.dur ? "!bg-gold/40" : ""
+                    data-day={c.ymd}
+                    onClick={() => {
+                      if (suppressClick.current) return;
+                      if (pause) return setAbsSel({ abs: pause, col: c });
+                      if (off && !confirm(`${offReason(c)}. Aggiungere comunque l'appuntamento?`)) return;
+                      onCellClick(c, m);
+                    }}
+                    className={`agenda-cell cursor-pointer ${m % 60 === 0 ? "hour" : ""} ${off || pause ? "bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,#efe9df_6px,#efe9df_8px)]" : "hover:bg-cream"} ${
+                      drag?.target && drag.target.op !== undefined && drag.target.op === o.id && drag.target.day === c.ymd && m >= drag.target.min && m < drag.target.min + drag.dur ? "!bg-gold/40" : ""
                     }`}
                   />
                 );
               })}
+              {/* pause (blocco grigio come WeGest) */}
+              {pauses.map((p) => {
+                const t = toMin(p.f1Start!);
+                const h = toMin(p.f1End!) - t;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setAbsSel({ abs: p, col: c })}
+                    title={`Pausa ${p.f1Start}–${p.f1End}${p.note ? ` · ${p.note}` : ""}`}
+                    className="absolute left-0.5 right-0.5 z-[1] overflow-hidden rounded-md bg-stone/80 px-1.5 py-0.5 text-left text-white shadow-sm hover:bg-stone"
+                    style={{ top: (t - startMin) * pxPerMin, height: Math.max(14, h * pxPerMin - 2) }}
+                  >
+                    <p className="truncate text-[11px] font-semibold leading-[14px]">Pausa</p>
+                    {p.note && <p className="truncate text-[10px] leading-[12px] opacity-90">{p.note}</p>}
+                  </button>
+                );
+              })}
               {/* appuntamenti */}
               {(() => {
-                const list = byOp.get(o.id) ?? [];
+                const list = byCol.get(c.key) ?? [];
                 const lanes = lanesFor(
                   list.flatMap((a) => {
                     const st = parseISO(a.startAt).getTime();
@@ -596,11 +763,12 @@ export function AgendaBoard(props: {
                   );
                 });
               })()}
-              {isToday(day) && nowMin >= startMin && nowMin <= endMin && (
+              {isToday(c.day) && nowMin >= startMin && nowMin <= endMin && (
                 <div className="pointer-events-none absolute left-0 right-0 z-10 border-t-2 border-black/70" style={{ top: (nowMin - startMin) * pxPerMin }} />
               )}
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -613,13 +781,109 @@ export function AgendaBoard(props: {
           <p className="truncate text-[12px] font-semibold capitalize">{drag.name}</p>
           <p className="truncate text-[11px] opacity-90">{drag.services}</p>
           <p className="mt-0.5 text-[11px] font-semibold">
-            {drag.target && "op" in drag.target
-              ? `${String(Math.floor(drag.target.min / 60)).padStart(2, "0")}:${String(drag.target.min % 60).padStart(2, "0")} · ${props.operators.find((o) => o.id === (drag.target as { op: string }).op)?.name ?? ""}`
-              : drag.target && "day" in drag.target
+            {drag.target && drag.target.op !== undefined
+              ? `${String(Math.floor(drag.target.min / 60)).padStart(2, "0")}:${String(drag.target.min % 60).padStart(2, "0")} · ${props.operators.find((o) => o.id === drag.target?.op)?.name ?? ""}${week ? ` · ${format(parseISO(drag.target.day), "EEE d", { locale: it })}` : ""}`
+              : drag.target && drag.target.op === undefined
                 ? format(parseISO(drag.target.day), "EEE d MMM", { locale: it })
                 : "trascina su una casella"}
           </p>
         </div>
+      )}
+
+      {menu && (
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setMenu(null)} />
+          <div role="menu" aria-label={`Menu operatore ${menu.col.op.name}`} className="fixed z-50 w-[280px] rounded-2xl border border-sand bg-white p-3 shadow-2xl" style={{ left: menu.x, top: menu.y }}>
+            <p className="mb-2 truncate px-1 text-center text-[11px] font-semibold uppercase tracking-widest text-grey">
+              {menu.col.op.name}
+              {week ? ` · ${menu.col.label}` : ""}
+            </p>
+            <MenuItem
+              icon={<CalendarDays size={16} />}
+              label={week ? "Vista giornaliera" : "Vista settimanale"}
+              onClick={() => {
+                const c = menu.col;
+                setMenu(null);
+                router.push(week ? `/agenda?d=${c.ymd}` : `/agenda?d=${c.ymd}&vista=settimana&op=${c.op.id}`);
+              }}
+            />
+            <hr className="my-2 border-sand/70" />
+            <MenuItem icon={<Coffee size={16} />} label="Aggiungi pausa" onClick={() => { setForm({ kind: "pausa", col: menu.col }); setMenu(null); }} />
+            <MenuItem icon={<CalendarX size={16} />} label="Aggiungi assenza" onClick={() => { setForm({ kind: "assenza", col: menu.col }); setMenu(null); }} />
+            <MenuItem icon={<CalendarPlus size={16} />} label="Aggiungi presenza" onClick={() => { setForm({ kind: "presenza", col: menu.col }); setMenu(null); }} />
+            <hr className="my-2 border-sand/70" />
+            <MenuItem
+              icon={expanded.has(menu.col.key) ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+              label={expanded.has(menu.col.key) ? "Riduci colonna" : "Espandi colonna"}
+              onClick={() => {
+                toggleExpand(menu.col.key);
+                setMenu(null);
+              }}
+            />
+          </div>
+        </>
+      )}
+
+      {form && (
+        <PresenzaForm
+          kind={form.kind}
+          col={form.col}
+          step={props.step}
+          openMin={openMin}
+          closeMin={closeMin}
+          onClose={() => setForm(null)}
+          onSaved={() => {
+            setForm(null);
+            router.refresh();
+          }}
+        />
+      )}
+
+      {absSel && (
+        <Modal onClose={() => setAbsSel(null)} title={`${ABS_TITLE[absSel.abs.status] ?? "Nota"} · ${absSel.col.op.name}`}>
+          <div className="space-y-3 text-sm">
+            <p className="capitalize">
+              <b>{format(absSel.col.day, "EEEE d MMMM yyyy", { locale: it })}</b>
+            </p>
+            {absSel.abs.status === "pausa" && (
+              <p>
+                Pausa dalle <b>{absSel.abs.f1Start}</b> alle <b>{absSel.abs.f1End}</b>
+              </p>
+            )}
+            {absSel.abs.status === "assente" && <p className="font-semibold text-danger">Assente per tutta la giornata</p>}
+            {absSel.abs.status === "presente" && (
+              <p>
+                Presente dalle <b>{absSel.abs.f1Start}</b> alle <b>{absSel.abs.f1End}</b>
+                {absSel.abs.f2Start && (
+                  <>
+                    {" "}
+                    e dalle <b>{absSel.abs.f2Start}</b> alle <b>{absSel.abs.f2End}</b>
+                  </>
+                )}
+              </p>
+            )}
+            {absSel.abs.note && <p className="rounded-lg bg-gold/15 px-3 py-2 text-xs">{absSel.abs.note}</p>}
+            <div className="flex flex-wrap gap-2 pt-2">
+              <button onClick={() => setAbsSel(null)} className="btn-outline py-1.5 text-xs">
+                Chiudi
+              </button>
+              <button
+                disabled={pending}
+                className="btn-danger ml-auto py-1.5 text-xs"
+                onClick={() => {
+                  if (!confirm(`Eliminare ${ABS_TITLE[absSel.abs.status]?.toLowerCase() ?? "la voce"}?`)) return;
+                  start(async () => {
+                    await deleteOperatorAbsence(absSel.abs.id);
+                    setAbsSel(null);
+                    router.refresh();
+                  });
+                }}
+              >
+                <Trash2 size={14} /> Elimina
+              </button>
+            </div>
+          </div>
+        </Modal>
       )}
 
       {selected && (
@@ -663,7 +927,7 @@ export function AgendaBoard(props: {
               <button
                 className="btn-outline py-1.5 text-xs"
                 onClick={() => {
-                  setEditing({ ...selected, operatorId: selected.operatorId ?? ops[0]?.id ?? "" });
+                  setEditing({ ...selected, operatorId: selected.operatorId ?? (week ? weekOp?.id : ops[0]?.id) ?? "" });
                   setSelected(null);
                 }}
               >
@@ -717,6 +981,144 @@ export function AgendaBoard(props: {
         />
       )}
     </div>
+  );
+}
+
+function MenuItem({ icon, label, onClick }: { icon: React.ReactNode; label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      role="menuitem"
+      onClick={onClick}
+      className="mb-1.5 flex w-full items-center justify-center gap-2 rounded-lg border border-black/80 bg-white px-3 py-2 text-xs font-bold uppercase tracking-wider text-black transition hover:bg-gold/15 last:mb-0"
+    >
+      {icon}
+      {label}
+    </button>
+  );
+}
+
+const hm = (min: number) => `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`;
+
+/** Form "Aggiungi pausa / assenza / presenza" del menu operatore, con gli stessi campi di WeGest. */
+function PresenzaForm({
+  kind,
+  col,
+  step,
+  openMin,
+  closeMin,
+  onClose,
+  onSaved,
+}: {
+  kind: "pausa" | "assenza" | "presenza";
+  col: Col;
+  step: number;
+  openMin: number;
+  closeMin: number;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  // pausa: parte dall'ora corrente (arrotondata allo step) se la giornata è oggi, altrimenti dall'apertura; dura un'ora
+  const now = romeMinutes(new Date());
+  const base = isToday(col.day) && now > openMin && now < closeMin ? Math.ceil(now / step) * step : openMin;
+  const [start, setStart] = useState(hm(base));
+  const [end, setEnd] = useState(hm(Math.min(closeMin, base + 60)));
+  const [from, setFrom] = useState(col.ymd);
+  const [to, setTo] = useState(col.ymd);
+  const [f1s, setF1s] = useState(hm(openMin));
+  const [f1e, setF1e] = useState(hm(closeMin));
+  const [f2s, setF2s] = useState("");
+  const [f2e, setF2e] = useState("");
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState("");
+  const [pending, run] = useTransition();
+  const title = kind === "pausa" ? "Aggiungi pausa" : kind === "assenza" ? "Aggiungi assenza" : "Aggiungi presenza";
+  const submit = () => {
+    setErr("");
+    run(async () => {
+      const r =
+        kind === "pausa"
+          ? await addOperatorPause({ operatorId: col.op.id, date: col.ymd, start, end, note })
+          : kind === "assenza"
+            ? await addOperatorAbsence({ operatorId: col.op.id, from, to, note })
+            : await addOperatorPresence({ operatorId: col.op.id, date: col.ymd, f1Start: f1s, f1End: f1e, f2Start: f2s || null, f2End: f2e || null, note });
+      if ("error" in r) return setErr(r.error);
+      onSaved();
+    });
+  };
+  return (
+    <Modal onClose={onClose} title={`${title} · ${col.op.name}`}>
+      <form
+        className="space-y-4 text-sm"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <p className="capitalize text-grey">{format(col.day, "EEEE d MMMM yyyy", { locale: it })}</p>
+        {kind === "pausa" && (
+          <>
+            <p>Seleziona un orario di inizio e di fine per la pausa</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2">
+                Inizio
+                <input type="time" step={step * 60} value={start} onChange={(e) => setStart(e.target.value)} className="input w-auto py-1.5" aria-label="Inizio pausa" required />
+              </label>
+              <label className="flex items-center gap-2">
+                Fine
+                <input type="time" step={step * 60} value={end} onChange={(e) => setEnd(e.target.value)} className="input w-auto py-1.5" aria-label="Fine pausa" required />
+              </label>
+            </div>
+          </>
+        )}
+        {kind === "assenza" && (
+          <>
+            <p>L&apos;operatore risulterà assente per tutta la giornata. Per ferie o più giorni cambia la data finale.</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex items-center gap-2">
+                Dal
+                <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="input w-auto py-1.5" aria-label="Assente dal" required />
+              </label>
+              <label className="flex items-center gap-2">
+                Al
+                <input type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} className="input w-auto py-1.5" aria-label="Assente fino al" required />
+              </label>
+            </div>
+          </>
+        )}
+        {kind === "presenza" && (
+          <>
+            <p>Seleziona gli orari di presenza per la giornata</p>
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <p className="mb-1 border-b border-sand text-center text-xs font-semibold uppercase tracking-wider text-grey">Fascia 1</p>
+                <div className="flex items-center gap-2">
+                  <input type="time" step={step * 60} value={f1s} onChange={(e) => setF1s(e.target.value)} className="input py-1.5" aria-label="Fascia 1 inizio" required />
+                  <input type="time" step={step * 60} value={f1e} onChange={(e) => setF1e(e.target.value)} className="input py-1.5" aria-label="Fascia 1 fine" required />
+                </div>
+              </div>
+              <div>
+                <p className="mb-1 border-b border-sand text-center text-xs font-semibold uppercase tracking-wider text-grey">Fascia 2</p>
+                <div className="flex items-center gap-2">
+                  <input type="time" step={step * 60} value={f2s} onChange={(e) => setF2s(e.target.value)} className="input py-1.5" aria-label="Fascia 2 inizio" />
+                  <input type="time" step={step * 60} value={f2e} onChange={(e) => setF2e(e.target.value)} className="input py-1.5" aria-label="Fascia 2 fine" />
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+        <textarea value={note} onChange={(e) => setNote(e.target.value)} placeholder="Nota facoltativa" className="input min-h-16 w-full" aria-label="Nota facoltativa" />
+        {err && <p className="text-xs text-danger">{err}</p>}
+        <div className="flex items-center justify-between pt-1">
+          <button type="button" onClick={onClose} className="btn-ghost text-xs font-semibold uppercase tracking-wider">
+            Chiudi
+          </button>
+          <button type="submit" disabled={pending} className="btn-primary px-6 py-2 text-xs font-bold uppercase tracking-wider">
+            {pending ? "Salvo…" : "Aggiungi"}
+          </button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 

@@ -9,11 +9,11 @@ export const dynamic = "force-dynamic";
 export default async function AgendaPage({
   searchParams,
 }: {
-  searchParams: Promise<{ d?: string; cliente?: string }>;
+  searchParams: Promise<{ d?: string; cliente?: string; apri?: string }>;
 }) {
   const session = await requireSession();
   const showContacts = contactsVisibleTo(session);
-  const { d, cliente } = await searchParams;
+  const { d, cliente, apri } = await searchParams;
   const parsed = d ? parseISO(d) : new Date();
   const day = isValid(parsed) ? parsed : new Date();
 
@@ -42,6 +42,7 @@ export default async function AgendaPage({
   const step = salon?.agendaStepMin ?? 15;
   return (
     <AgendaBoard
+      openId={apri ?? null}
       day={day.toISOString()}
       step={step}
       openingHours={(salon?.openingHours as Record<string, { stato: string; f1?: { inizio: string; fine: string }; f2?: { inizio: string; fine: string } }>) ?? {}}

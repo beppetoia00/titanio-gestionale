@@ -1,11 +1,13 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { addDays, format, parseISO, setHours, setMinutes, differenceInMinutes, isToday } from "date-fns";
 import { it } from "date-fns/locale";
 import { ChevronLeft, ChevronRight, Plus, X, Printer } from "lucide-react";
 import { ClientSearch } from "@/components/ClientSearch";
+import { DateStrip } from "@/components/agenda/DateStrip";
+import { AppointmentSearch } from "@/components/agenda/AppointmentSearch";
 import { saveAppointment, moveAppointment, setAppointmentStatus, deleteAppointment } from "@/lib/actions/agenda";
 import type { AppointmentStatus } from "@/generated/prisma/client";
 
@@ -48,6 +50,7 @@ export function AgendaBoard(props: {
   services: Svc[];
   appointments: Appt[];
   preselected: { id: string; name: string; mobile: string | null } | null;
+  openId?: string | null; // appuntamento da aprire subito (da "Cerca appuntamento")
 }) {
   const router = useRouter();
   const day = parseISO(props.day);
@@ -75,6 +78,10 @@ export function AgendaBoard(props: {
     props.preselected ? { startAt: setMinutes(setHours(day, oh), om).toISOString(), operatorId: props.operators[0]?.id ?? "", clientId: props.preselected.id, clientName: props.preselected.name, services: [] } : null,
   );
   const [selected, setSelected] = useState<Appt | null>(null);
+  // apre l'appuntamento richiesto da "Cerca appuntamento" (anche quando il giorno è già quello mostrato)
+  useEffect(() => {
+    if (props.openId) setSelected(props.appointments.find((a) => a.id === props.openId) ?? null);
+  }, [props.openId, props.appointments]);
   const [dragging, setDragging] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const [hidden, setHidden] = useState<Set<string>>(new Set());
@@ -116,6 +123,8 @@ export function AgendaBoard(props: {
 
   return (
     <div className="-m-3 flex h-[calc(100dvh-53px)] flex-col sm:-m-4 sm:h-[calc(100dvh-61px)] lg:-m-6">
+      {/* nastro mesi / giorni */}
+      <DateStrip day={day} openingHours={props.openingHours} onPick={go} />
       {/* barra date */}
       <div className="no-print flex flex-wrap items-center gap-2 border-b border-sand/60 bg-white px-3 py-2 sm:px-4">
         <button onClick={() => go(addDays(day, -1))} className="btn-ghost px-2">
@@ -128,6 +137,7 @@ export function AgendaBoard(props: {
           <ChevronRight size={18} />
         </button>
         <input type="date" value={format(day, "yyyy-MM-dd")} onChange={(e) => e.target.value && go(parseISO(e.target.value))} className="input hidden w-44 py-1.5 sm:block" />
+        <AppointmentSearch onPick={(d, id) => router.push(`/agenda?d=${format(d, "yyyy-MM-dd")}&apri=${id}`)} />
         <h1 className="ml-1 whitespace-nowrap text-lg capitalize sm:ml-2 sm:text-2xl">
           <span className="sm:hidden">{format(day, "EEE d MMM", { locale: it })}</span>
           <span className="hidden sm:inline">{format(day, "EEEE d MMMM yyyy", { locale: it })}</span>

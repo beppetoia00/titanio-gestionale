@@ -29,6 +29,16 @@ export default async function CassaPage({
     cliente ? prisma.sale.findMany({ where: { clientId: cliente, status: "SOSPESO" }, select: { suspended: true } }) : [],
   ]);
 
+  // Servizi e prodotti con listino a 0 € (come in WeGest): proponi l'ultimo prezzo praticato in cassa
+  const zeroS = services.filter((s) => Number(s.price) === 0).map((s) => s.id);
+  const zeroP = products.filter((p) => Number(p.salePrice) === 0).map((p) => p.id);
+  const [lastS, lastP] = await Promise.all([
+    zeroS.length ? prisma.saleItem.findMany({ where: { serviceId: { in: zeroS }, price: { gt: 0 }, quantity: 1 }, orderBy: { sale: { date: "desc" } }, distinct: ["serviceId"], select: { serviceId: true, price: true } }) : [],
+    zeroP.length ? prisma.saleItem.findMany({ where: { productId: { in: zeroP }, price: { gt: 0 }, quantity: 1 }, orderBy: { sale: { date: "desc" } }, distinct: ["productId"], select: { productId: true, price: true } }) : [],
+  ]);
+  const suggS = new Map(lastS.map((x) => [x.serviceId!, Number(x.price)]));
+  const suggP = new Map(lastP.map((x) => [x.productId!, Number(x.price)]));
+
   const c = client ?? appointment?.client ?? null;
   const credit = c ? c.creditMovements.reduce((a, m) => a + num(m.amount), 0) : 0;
   const susp = suspended.reduce((a, s) => a + num(s.suspended), 0);
@@ -51,8 +61,8 @@ export default async function CassaPage({
       <Cassa
         role={session.role}
         operators={operators.map((o) => ({ id: o.id, name: o.name }))}
-        services={services.map((s) => ({ id: s.id, name: s.name, price: Number(s.price), category: s.category?.name ?? "Altro", points: s.pointsEnabled }))}
-        products={products.map((p) => ({ id: p.id, name: p.name, price: Number(p.salePrice), category: p.category?.name ?? "Prodotti", stock: p.stock, barcode: p.barcode }))}
+        services={services.map((s) => ({ id: s.id, name: s.name, price: Number(s.price) || suggS.get(s.id) || 0, category: s.category?.name ?? "Altro", points: s.pointsEnabled }))}
+        products={products.map((p) => ({ id: p.id, name: p.name, price: Number(p.salePrice) || suggP.get(p.id) || 0, category: p.category?.name ?? "Prodotti", stock: p.stock, barcode: p.barcode }))}
         inProgress={inProgress.map((a) => ({
           id: a.id,
           clientId: a.clientId,
@@ -71,6 +81,7 @@ export default async function CassaPage({
                 suspended: susp,
                 subscriptions: c.subscriptions.map((s) => ({ id: s.id, name: s.plan.name, serviceIds: s.plan.services.map((x) => x.serviceId) })),
                 appointmentId: appointment?.id ?? null,
+                appointmentTime: appointment?.startAt.toISOString() ?? null,
                 operatorId: appointment?.operatorId ?? null,
                 services: appointment?.services.map((s) => ({ id: s.serviceId, name: s.name, price: s.price ? Number(s.price) : 0 })) ?? [],
                 showNote: c.showNoteInCassa ? c.notes : null,

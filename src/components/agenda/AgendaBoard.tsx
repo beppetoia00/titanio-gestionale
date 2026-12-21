@@ -2,13 +2,13 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { addDays, format, parseISO, setHours, setMinutes, differenceInMinutes, isToday } from "date-fns";
+import { addDays, format, parseISO, differenceInMinutes, isToday } from "date-fns";
 import { it } from "date-fns/locale";
 import { ChevronLeft, ChevronRight, Plus, X, Printer } from "lucide-react";
 import { ClientSearch } from "@/components/ClientSearch";
 import { DateStrip } from "@/components/agenda/DateStrip";
 import { AppointmentSearch } from "@/components/agenda/AppointmentSearch";
-import { saveAppointment, moveAppointment, setAppointmentStatus, deleteAppointment, resizeAppointmentService } from "@/lib/actions/agenda";
+import { saveAppointment, moveAppointmentPart, setAppointmentStatus, deleteAppointment, resizeAppointmentService } from "@/lib/actions/agenda";
 import type { AppointmentStatus } from "@/generated/prisma/client";
 
 type Hours = Record<string, { stato: string; f1?: { inizio: string; fine: string }; f2?: { inizio: string; fine: string } }>;
@@ -117,6 +117,17 @@ function romeMinutes(d: string | Date) {
   return h * 60 + m;
 }
 
+/** Istante UTC che corrisponde a "quel giorno alle hh:mm ora di Roma", qualunque sia il fuso del browser. */
+function atRome(day: Date, minutes: number) {
+  const ymd = format(day, "yyyy-MM-dd");
+  const guess = new Date(`${ymd}T${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}:00Z`);
+  const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Rome", hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZoneName: "longOffset" }).formatToParts(guess);
+  const off = parts.find((x) => x.type === "timeZoneName")?.value ?? "GMT+01:00"; // es. GMT+02:00
+  const m = /GMT([+-])(\d{2}):(\d{2})/.exec(off);
+  const offsetMin = m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) : 60;
+  return new Date(guess.getTime() - offsetMin * 60_000);
+}
+
 const PALETTE = ["#c9a75a", "#607d8b", "#1dc499", "#ff3d00", "#74a402", "#64b5f6", "#ff3399", "#ffb300", "#8e24aa", "#00897b"];
 
 export function AgendaBoard(props: {
@@ -150,15 +161,138 @@ export function AgendaBoard(props: {
   const pxPerMin = slotH / props.step;
 
   const [editing, setEditing] = useState<Partial<Appt> & { startAt: string; operatorId: string } | null>(
-    props.preselected ? { startAt: setMinutes(setHours(day, oh), om).toISOString(), operatorId: props.operators[0]?.id ?? "", clientId: props.preselected.id, clientName: props.preselected.name, services: [] } : null,
+    props.preselected ? { startAt: atRome(day, oh * 60 + om).toISOString(), operatorId: props.operators[0]?.id ?? "", clientId: props.preselected.id, clientName: props.preselected.name, services: [] } : null,
   );
   const [selected, setSelected] = useState<Appt | null>(null);
   // apre l'appuntamento richiesto da "Cerca appuntamento" (anche quando il giorno è già quello mostrato)
   useEffect(() => {
     if (props.openId) setSelected(props.appointments.find((a) => a.id === props.openId) ?? null);
   }, [props.openId, props.appointments]);
-  const [dragging, setDragging] = useState<string | null>(null);
   const [pending, start] = useTransition();
+  const go = (d: Date) => router.push(`/agenda?d=${format(d, "yyyy-MM-dd")}`);
+  /**
+   * Spostamento "tieni premuto e trascina" di una singola card (un servizio o servizi contigui), come WeGest:
+   * dopo una breve pressione la card si stacca ingrandita, segue il dito/mouse e si rilascia in una casella
+   * (orario + operatore) oppure su un giorno della striscia in alto. Funziona con mouse e touch.
+   */
+  type Drag = { id: string; indexes: number[]; name: string; services: string; color: string; w: number; h: number; dur: number; startMin: number; opId: string | null; x: number; y: number; target: { op: string; min: number } | { day: string } | null };
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const ghostRef = useRef<HTMLDivElement>(null);
+  const pressRef = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const suppressClick = useRef(false);
+  const beginPress = (e: React.PointerEvent, a: Appt, card: ReturnType<typeof cardsOf>[number], color: string) => {
+    if (e.button !== 0 || resizingRef.current) return;
+    if ((e.target as HTMLElement).closest(".agenda-handle")) return;
+    const el = e.currentTarget as HTMLElement;
+    const rect = el.getBoundingClientRect();
+    const x0 = e.clientX;
+    const y0 = e.clientY;
+    const cancel = () => {
+      if (pressRef.current) clearTimeout(pressRef.current.timer);
+      pressRef.current = null;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", cancel);
+      window.removeEventListener("pointercancel", cancel);
+    };
+    const onMove = (ev: PointerEvent) => {
+      if (Math.abs(ev.clientX - x0) > 8 || Math.abs(ev.clientY - y0) > 8) cancel();
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", cancel);
+    window.addEventListener("pointercancel", cancel);
+    const timer = setTimeout(() => {
+      cancel();
+      suppressClick.current = true;
+      const d: Drag = {
+        id: a.id,
+        indexes: card.segs.map((x) => x.index),
+        name: a.clientName,
+        services: card.segs.map((x) => x.name).join(", "),
+        color,
+        w: rect.width,
+        h: rect.height,
+        dur: card.height + card.posa,
+        startMin: romeMinutes(parseISO(a.startAt)) + card.offset,
+        opId: a.operatorId,
+        x: x0,
+        y: y0,
+        target: null,
+      };
+      dragRef.current = d;
+      setDrag(d);
+      if (navigator.vibrate) navigator.vibrate(15);
+    }, 260);
+    pressRef.current = { x: x0, y: y0, timer };
+  };
+  useEffect(() => {
+    if (!drag) return;
+    const findTarget = (x: number, y: number): Drag["target"] => {
+      const el = document.elementFromPoint(x, y) as HTMLElement | null;
+      const cell = el?.closest<HTMLElement>("[data-op]");
+      if (cell) return { op: cell.dataset.op!, min: Number(cell.dataset.min) };
+      const dayBtn = el?.closest<HTMLElement>("[data-d]");
+      if (dayBtn) return { day: dayBtn.dataset.d! };
+      return null;
+    };
+    const same = (a: Drag["target"], b: Drag["target"]) => JSON.stringify(a) === JSON.stringify(b);
+    const onMove = (ev: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      ev.preventDefault();
+      if (ghostRef.current) ghostRef.current.style.transform = `translate(${ev.clientX - d.w * 0.5}px, ${ev.clientY - 18}px) scale(1.12)`;
+      const t = findTarget(ev.clientX, ev.clientY);
+      if (!same(t, d.target)) {
+        dragRef.current = { ...d, target: t };
+        setDrag(dragRef.current);
+      }
+    };
+    const finish = (ev: PointerEvent) => {
+      const d = dragRef.current;
+      dragRef.current = null;
+      setDrag(null);
+      setTimeout(() => (suppressClick.current = false), 50);
+      if (!d) return;
+      const t = ev.type === "pointerup" ? findTarget(ev.clientX, ev.clientY) ?? d.target : null;
+      if (!t) return;
+      let when: Date;
+      let opId: string;
+      let targetDay: Date | null = null;
+      if ("op" in t) {
+        when = atRome(day, t.min);
+        opId = t.op;
+        if (t.op === d.opId && t.min === d.startMin) return; // rilasciato dov'era
+      } else {
+        targetDay = parseISO(t.day);
+        when = atRome(targetDay, d.startMin);
+        opId = d.opId ?? props.operators[0]?.id ?? "";
+        if (format(targetDay, "yyyy-MM-dd") === format(day, "yyyy-MM-dd")) return;
+      }
+      const iso = when.toISOString();
+      start(async () => {
+        let r = await moveAppointmentPart(d.id, d.indexes, iso, opId);
+        if ("error" in r && r.conflict && confirm(`${r.error}\n\nSpostare comunque?`)) r = await moveAppointmentPart(d.id, d.indexes, iso, opId, true);
+        if ("error" in r) {
+          alert(r.error);
+          router.refresh();
+          return;
+        }
+        if (targetDay) go(targetDay);
+        else router.refresh();
+      });
+    };
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    document.body.classList.add("select-none");
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      document.body.classList.remove("select-none");
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [!!drag]);
   // Ridimensionamento col mouse ("tendina"): lavoro o posa di un servizio. Anteprima locale finché il server non conferma.
   type Resize = { id: string; idx: number; kind: "work" | "posa"; startY: number; work0: number; posa0: number; value: number };
   const [resizing, setResizing] = useState<Resize | null>(null);
@@ -221,29 +355,9 @@ export function AgendaBoard(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resizing?.id, resizing?.idx, resizing?.kind]);
 
-  /** Trascinamento della card su un giorno della striscia in alto: stessa ora, altro giorno. */
-  const dropOnDay = (d: Date) => {
-    if (!dragging) return;
-    const a = props.appointments.find((x) => x.id === dragging);
-    setDragging(null);
-    if (!a) return;
-    const s = setMinutes(setHours(d, 0), romeMinutes(a.startAt));
-    const movingId = a.id;
-    start(async () => {
-      let r = await moveAppointment(movingId, s.toISOString());
-      if ("error" in r && r.conflict && confirm(`${r.error}\n\nSpostare comunque?`)) r = await moveAppointment(movingId, s.toISOString(), undefined, true);
-      if ("error" in r) {
-        alert(r.error);
-        router.refresh();
-        return;
-      }
-      go(d);
-    });
-  };
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const ops = props.operators.filter((o) => !hidden.has(o.id));
 
-  const go = (d: Date) => router.push(`/agenda?d=${format(d, "yyyy-MM-dd")}`);
 
   const byOp = useMemo(() => {
     const m = new Map<string, Appt[]>();
@@ -261,7 +375,7 @@ export function AgendaBoard(props: {
   }, [props.appointments]);
 
   const onCellClick = (opId: string, minutes: number) => {
-    const s = setMinutes(setHours(day, 0), minutes);
+    const s = atRome(day, minutes);
     setEditing({ startAt: s.toISOString(), operatorId: opId, services: [] });
   };
 
@@ -280,7 +394,7 @@ export function AgendaBoard(props: {
   return (
     <div className="-m-3 flex h-[calc(100dvh-53px)] flex-col sm:-m-4 sm:h-[calc(100dvh-61px)] lg:-m-6">
       {/* nastro mesi / giorni */}
-      <DateStrip day={day} openingHours={props.openingHours} onPick={go} dragging={!!dragging} onDropDay={dropOnDay} />
+      <DateStrip day={day} openingHours={props.openingHours} onPick={go} dragging={!!drag} overDay={drag?.target && "day" in drag.target ? drag.target.day : null} />
       {/* barra date */}
       <div className="no-print flex flex-wrap items-center gap-2 border-b border-sand/60 bg-white px-3 py-2 sm:px-4">
         <button onClick={() => go(addDays(day, -1))} className="btn-ghost px-2">
@@ -329,7 +443,7 @@ export function AgendaBoard(props: {
               <Printer size={16} />
             </button>
           </span>
-          <button onClick={() => setEditing({ startAt: setMinutes(setHours(day, oh), om).toISOString(), operatorId: ops[0]?.id ?? "", services: [] })} className="btn-primary px-3 py-1.5 text-xs sm:px-5">
+          <button onClick={() => setEditing({ startAt: atRome(day, oh * 60 + om).toISOString(), operatorId: ops[0]?.id ?? "", services: [] })} className="btn-primary px-3 py-1.5 text-xs sm:px-5">
             <Plus size={14} /> <span className="hidden sm:inline">Appuntamento</span><span className="sm:hidden">Nuovo</span>
           </button>
         </div>
@@ -367,21 +481,12 @@ export function AgendaBoard(props: {
                 return (
                   <div
                     key={i}
-                    onClick={() => !off && onCellClick(o.id, m)}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={() => {
-                      if (!dragging) return;
-                      const s = setMinutes(setHours(day, 0), m);
-                      const movingId = dragging;
-                      start(async () => {
-                        let r = await moveAppointment(movingId, s.toISOString(), o.id);
-                        if ("error" in r && r.conflict && confirm(`${r.error}\n\nSpostare comunque?`)) r = await moveAppointment(movingId, s.toISOString(), o.id, true);
-                        if ("error" in r) alert(r.error);
-                        router.refresh();
-                      });
-                      setDragging(null);
-                    }}
-                    className={`agenda-cell cursor-pointer ${m % 60 === 0 ? "hour" : ""} ${off ? "bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,#efe9df_6px,#efe9df_8px)]" : "hover:bg-cream"}`}
+                    data-op={o.id}
+                    data-min={m}
+                    onClick={() => !off && !suppressClick.current && onCellClick(o.id, m)}
+                    className={`agenda-cell cursor-pointer ${m % 60 === 0 ? "hour" : ""} ${off ? "bg-[repeating-linear-gradient(135deg,transparent,transparent_6px,#efe9df_6px,#efe9df_8px)]" : "hover:bg-cream"} ${
+                      drag?.target && "op" in drag.target && drag.target.op === o.id && m >= drag.target.min && m < drag.target.min + drag.dur ? "!bg-gold/40" : ""
+                    }`}
                   />
                 );
               })}
@@ -405,16 +510,7 @@ export function AgendaBoard(props: {
                   return (
                     <div
                       key={a.id}
-                      draggable={!resizing}
-                      onDragStart={(ev) => {
-                        if (resizingRef.current) {
-                          ev.preventDefault();
-                          return;
-                        }
-                        setDragging(a.id);
-                      }}
-                      onDragEnd={() => setDragging(null)}
-                      className={`pointer-events-none absolute ${resizing?.id === a.id ? "z-30" : ""}`}
+                      className={`pointer-events-none absolute ${resizing?.id === a.id ? "z-30" : ""} ${drag?.id === a.id ? "opacity-60" : ""}`}
                       style={{ top, height: h - 2, ...laneStyle }}
                       title={`${a.clientName}${a.isNew ? " (nuovo cliente)" : ""}${a.blacklist ? " · BLACKLIST" : ""} · ${segs.map((x) => `${x.name} ${x.duration}′${x.posa ? ` (posa ${x.posa}′)` : ""}`).join(", ")}`}
                     >
@@ -424,10 +520,13 @@ export function AgendaBoard(props: {
                         return (
                           <Fragment key={ci}>
                             <div
-                              className="pointer-events-auto absolute left-0 right-0 cursor-pointer overflow-hidden rounded-md text-xs text-white shadow-sm transition hover:brightness-95"
+                              className={`pointer-events-auto absolute left-0 right-0 cursor-grab touch-none overflow-hidden rounded-md text-xs text-white shadow-sm transition hover:brightness-95 ${drag?.id === a.id && drag.indexes[0] === card.segs[0].index ? "opacity-40" : ""}`}
                               style={{ top: card.offset * pxPerMin, height: cardH, background: bg }}
+                              onPointerDown={(ev) => beginPress(ev, a, card, bg)}
+                              onContextMenu={(ev) => ev.preventDefault()}
                               onClick={(ev) => {
                                 ev.stopPropagation();
+                                if (suppressClick.current) return;
                                 setSelected(a);
                               }}
                             >
@@ -495,6 +594,24 @@ export function AgendaBoard(props: {
           ))}
         </div>
       </div>
+
+      {drag && (
+        <div
+          ref={ghostRef}
+          className="pointer-events-none fixed left-0 top-0 z-[100] overflow-hidden rounded-lg px-2 py-1 text-xs text-white shadow-2xl ring-2 ring-white/80"
+          style={{ width: drag.w, minHeight: Math.max(44, drag.h), background: drag.color, transform: `translate(${drag.x - drag.w * 0.5}px, ${drag.y - 18}px) scale(1.12)` }}
+        >
+          <p className="truncate text-[12px] font-semibold capitalize">{drag.name}</p>
+          <p className="truncate text-[11px] opacity-90">{drag.services}</p>
+          <p className="mt-0.5 text-[11px] font-semibold">
+            {drag.target && "op" in drag.target
+              ? `${String(Math.floor(drag.target.min / 60)).padStart(2, "0")}:${String(drag.target.min % 60).padStart(2, "0")} · ${props.operators.find((o) => o.id === (drag.target as { op: string }).op)?.name ?? ""}`
+              : drag.target && "day" in drag.target
+                ? format(parseISO(drag.target.day), "EEE d MMM", { locale: it })
+                : "trascina su una casella"}
+          </p>
+        </div>
+      )}
 
       {selected && (
         <Modal onClose={() => setSelected(null)} title={`Appuntamento di ${selected.clientName}`}>

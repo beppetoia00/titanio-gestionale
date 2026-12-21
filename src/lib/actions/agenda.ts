@@ -133,6 +133,72 @@ export async function moveAppointment(id: string, startAt: string, operatorId?: 
 }
 
 /**
+ * Sposta solo alcuni servizi di un appuntamento (es. la sola piega) in un altro orario/giorno/operatore, come su WeGest:
+ * i servizi scelti diventano un nuovo appuntamento della stessa cliente; quelli rimasti restano al loro orario.
+ * Se si spostano tutti i servizi equivale a moveAppointment.
+ */
+export async function moveAppointmentPart(id: string, indexes: number[], startAt: string, operatorId: string, force = false): Promise<{ ok: true; newId?: string } | { error: string; conflict?: boolean }> {
+  await requireSession();
+  const a = await prisma.appointment.findUniqueOrThrow({ where: { id }, include: { services: { orderBy: { sortOrder: "asc" } } } });
+  const idx = [...new Set(indexes)].filter((i) => i >= 0 && i < a.services.length).sort((x, y) => x - y);
+  if (a.services.length === 0 || idx.length === 0 || idx.length === a.services.length) return moveAppointment(id, startAt, operatorId, force);
+  if (idx.some((v, i) => i > 0 && v !== idx[i - 1] + 1)) return { error: "Si possono spostare solo servizi consecutivi." };
+
+  const moving = idx.map((i) => a.services[i]);
+  const remaining = a.services.filter((_, i) => !idx.includes(i)).map((x) => ({ ...x }));
+  const movedMin = moving.reduce((t, x) => t + x.durationMin, 0);
+  const s = new Date(startAt);
+  const e = addMinutes(s, movedMin);
+
+  // orari di ciò che resta: se parte l'inizio, l'appuntamento comincia dopo; se parte un pezzo centrale, il servizio precedente copre il buco (posa) così gli altri non slittano
+  let newStart = a.startAt;
+  if (idx[0] === 0) newStart = addMinutes(a.startAt, movedMin);
+  else if (idx[idx.length - 1] !== a.services.length - 1) {
+    const prev = remaining.find((x) => x.sortOrder === a.services[idx[0] - 1].sortOrder)!;
+    prev.durationMin += movedMin;
+  }
+  const newEnd = addMinutes(newStart, remaining.reduce((t, x) => t + x.durationMin, 0));
+
+  if (!force) {
+    const mine = busySegments(s, moving);
+    const conflict = await findConflict(operatorId, s, e, mine, id);
+    if (conflict) return { error: conflict, conflict: true };
+    if (operatorId === a.operatorId) {
+      // anche contro ciò che resta dello stesso appuntamento
+      for (const m of mine) for (const r of busySegments(newStart, remaining)) if (m.from < r.to && r.from < m.to) return { error: `Si sovrappone a ${r.label} della stessa cliente.`, conflict: true };
+    }
+  }
+
+  const created = await prisma.$transaction(async (tx) => {
+    await tx.appointmentService.deleteMany({ where: { id: { in: moving.map((x) => x.id) } } });
+    for (const [i, r] of remaining.entries()) await tx.appointmentService.update({ where: { id: r.id }, data: { durationMin: r.durationMin, sortOrder: i } });
+    await tx.appointment.update({ where: { id }, data: { startAt: newStart, endAt: newEnd } });
+    return tx.appointment.create({
+      data: {
+        clientId: a.clientId,
+        clientName: a.clientName,
+        operatorId,
+        startAt: s,
+        endAt: e,
+        notes: a.notes,
+        color: a.color,
+        status: a.status === "COMPLETATO" || a.status === "ANNULLATO" || a.status === "NON_PRESENTATO" ? "PRENOTATO" : a.status,
+        services: { create: moving.map((x, i) => ({ serviceId: x.serviceId, name: x.name, durationMin: x.durationMin, operatorMin: x.operatorMin, price: x.price, sortOrder: i })) },
+      },
+      select: { id: true },
+    });
+  });
+  if (a.clientId) {
+    await rescheduleReminder(id);
+    await enqueueAutomation("PROMEMORIA_APPUNTAMENTO", { appointmentId: created.id });
+  }
+  await syncAppointmentToGoogle(id).catch(() => null);
+  await syncAppointmentToGoogle(created.id).catch(() => null);
+  revalidatePath("/agenda");
+  return { ok: true, newId: created.id };
+}
+
+/**
  * Ridimensiona col mouse un servizio dell'appuntamento (come la "tendina" di WeGest):
  *  - kind "work": cambia i minuti di lavoro dell'operatrice (la posa resta uguale);
  *  - kind "posa": cambia i minuti di posa (il lavoro resta uguale).

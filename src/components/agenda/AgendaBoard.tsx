@@ -8,7 +8,7 @@ import { ChevronLeft, ChevronRight, Plus, X, Printer, CalendarDays, Coffee, Cale
 import { ClientSearch } from "@/components/ClientSearch";
 import { DateStrip } from "@/components/agenda/DateStrip";
 import { AppointmentSearch } from "@/components/agenda/AppointmentSearch";
-import { saveAppointment, moveAppointmentPart, setAppointmentStatus, deleteAppointment, resizeAppointmentService } from "@/lib/actions/agenda";
+import { saveAppointment, moveAppointmentPart, setAppointmentStatus, deleteAppointment, resizeAppointmentService, removeAppointmentService } from "@/lib/actions/agenda";
 import { addOperatorPause, addOperatorAbsence, addOperatorPresence, deleteOperatorAbsence } from "@/lib/actions/presenze";
 import type { AppointmentStatus } from "@/generated/prisma/client";
 
@@ -970,6 +970,14 @@ export function AgendaBoard(props: {
           value={editing}
           operators={props.operators}
           services={props.services}
+          // le altre schede della stessa cliente nella giornata (servizi divisi dopo uno spostamento): si vedono e si tolgono da qui
+          siblings={
+            editing.id && editing.clientId
+              ? props.appointments.filter((a) => a.id !== editing.id && a.clientId === editing.clientId && a.status !== "ANNULLATO" && romeYmd(a.startAt) === romeYmd(editing.startAt))
+              : []
+          }
+          onSwitch={(a) => setEditing({ ...a, operatorId: a.operatorId ?? (week ? weekOp?.id : ops[0]?.id) ?? "" })}
+          onChanged={() => router.refresh()}
           onClose={() => setEditing(null)}
           onSaved={() => {
             setEditing(null);
@@ -1139,15 +1147,23 @@ function AppointmentEditor({
   value,
   operators,
   services,
+  siblings = [],
+  onSwitch,
+  onChanged,
   onClose,
   onSaved,
 }: {
   value: Partial<Appt> & { startAt: string; operatorId: string };
   operators: Op[];
   services: Svc[];
+  siblings?: Appt[];
+  onSwitch?: (a: Appt) => void;
+  onChanged?: () => void;
   onClose: () => void;
   onSaved: () => void;
 }) {
+  const [removing, startRemove] = useTransition();
+  const [gone, setGone] = useState<Set<string>>(new Set()); // servizi delle altre schede già tolti (chiave id:indice)
   const [clientId, setClientId] = useState<string | null>(value.clientId ?? null);
   const [clientName, setClientName] = useState(value.clientName ?? "");
   // cliente nuova, non in anagrafica: creata al volo insieme all'appuntamento
@@ -1352,6 +1368,55 @@ function AppointmentEditor({
                 });
               })()}
             </ol>
+          )}
+          {siblings.length > 0 && (
+            <div className="mt-3 rounded-xl border border-sand bg-white p-2 text-xs">
+              <p className="mb-1 font-semibold">Altri servizi di questa cliente nella giornata</p>
+              <p className="mb-2 text-[11px] text-grey">Sono schede separate (ognuna si sposta da sola): da qui puoi toglierle o aprirle per modificarle.</p>
+              <ul className="space-y-1">
+                {siblings.flatMap((a) => {
+                  let off = 0;
+                  return a.services.map((s, i) => {
+                    const from = romeMinutes(a.startAt) + off;
+                    off += s.duration;
+                    const key = `${a.id}:${i}`;
+                    if (gone.has(key)) return null;
+                    const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+                    return (
+                      <li key={key} className="flex items-center justify-between gap-2 rounded-lg bg-ivory px-2 py-1">
+                        <span className="truncate">{s.name}</span>
+                        <span className="flex shrink-0 items-center gap-1 text-grey">
+                          {hhmm(from)}–{hhmm(from + s.duration)} · {operators.find((o) => o.id === a.operatorId)?.name ?? ""}
+                          {onSwitch && (
+                            <button type="button" className="ml-1 rounded px-1 font-semibold text-black underline-offset-2 hover:underline" onClick={() => onSwitch(a)}>
+                              Modifica
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={removing}
+                            aria-label={`Elimina ${s.name} delle ${hhmm(from)}`}
+                            title="Elimina questo servizio"
+                            className="rounded-full p-0.5 text-grey transition hover:bg-danger/10 hover:text-danger"
+                            onClick={() => {
+                              if (!confirm(`Eliminare ${s.name} delle ${hhmm(from)}?`)) return;
+                              startRemove(async () => {
+                                const r = await removeAppointmentService(a.id, i);
+                                if ("error" in r) return setErr(r.error);
+                                setGone(new Set([...gone, key]));
+                                onChanged?.();
+                              });
+                            }}
+                          >
+                            <X size={14} />
+                          </button>
+                        </span>
+                      </li>
+                    );
+                  });
+                })}
+              </ul>
+            </div>
           )}
           <p className="mt-2 text-xs text-grey">
             Tempo cliente <b>{total} min</b>

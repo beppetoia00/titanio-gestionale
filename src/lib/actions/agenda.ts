@@ -250,6 +250,31 @@ export async function resizeAppointmentService(id: string, index: number, kind: 
   return { ok: true };
 }
 
+/** Toglie un singolo servizio da un appuntamento (dalla modifica, anche per le schede separate della stessa cliente); se era l'ultimo, elimina l'appuntamento. */
+export async function removeAppointmentService(id: string, index: number): Promise<{ ok: true; deleted?: boolean } | { error: string }> {
+  await requireSession();
+  const a = await prisma.appointment.findUnique({ where: { id }, include: { services: { orderBy: { sortOrder: "asc" } } } });
+  if (!a) return { error: "Appuntamento non trovato" };
+  const target = a.services[index];
+  if (!target) return { error: "Servizio non trovato" };
+  if (a.services.length <= 1) {
+    await deleteAppointment(id);
+    return { ok: true, deleted: true };
+  }
+  const remaining = a.services.filter((s) => s.id !== target.id);
+  const endAt = addMinutes(a.startAt, remaining.reduce((t, s) => t + s.durationMin, 0));
+  await prisma.$transaction([
+    prisma.appointmentService.delete({ where: { id: target.id } }),
+    ...remaining.map((s, i) => prisma.appointmentService.update({ where: { id: s.id }, data: { sortOrder: i } })),
+    prisma.appointment.update({ where: { id }, data: { endAt } }),
+  ]);
+  if (a.clientId) await rescheduleReminder(id);
+  await fireCrmEvent("appointment.updated", id).catch(() => null);
+  await syncAppointmentToGoogle(id).catch(() => null);
+  revalidatePath("/agenda");
+  return { ok: true };
+}
+
 export async function setAppointmentStatus(id: string, status: AppointmentStatus) {
   await requireSession();
   await prisma.appointment.update({ where: { id }, data: { status } });

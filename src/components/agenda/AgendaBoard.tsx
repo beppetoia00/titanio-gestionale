@@ -1383,10 +1383,12 @@ function AppointmentEditor({
                     if (gone.has(key)) return null;
                     const hhmm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
                     return (
-                      <li key={key} className="flex items-center justify-between gap-2 rounded-lg bg-ivory px-2 py-1">
-                        <span className="truncate">{s.name}</span>
-                        <span className="flex shrink-0 items-center gap-1 text-grey">
+                      <li key={key} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg bg-ivory px-2 py-1">
+                        <span className="font-medium">{s.name}</span>
+                        <span className="text-grey">
                           {hhmm(from)}–{hhmm(from + s.duration)} · {operators.find((o) => o.id === a.operatorId)?.name ?? ""}
+                        </span>
+                        <span className="ml-auto flex shrink-0 items-center gap-1 text-grey">
                           {onSwitch && (
                             <button type="button" className="ml-1 rounded px-1 font-semibold text-black underline-offset-2 hover:underline" onClick={() => onSwitch(a)}>
                               Modifica

@@ -3,15 +3,15 @@ import { format, parseISO, isValid, startOfDay, endOfDay, subDays } from "date-f
 import { it } from "date-fns/locale";
 import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
-import { eur, num, filterPayments, PAYMENT_LABEL } from "@/lib/money";
-import { cancelSale, settleSuspended } from "@/lib/actions/cassa";
+import { eur, num, filterPayments, PAYMENT_LABEL, saleHiddenFor } from "@/lib/money";
+import { cancelSale, settleSuspended, canEditSale } from "@/lib/actions/cassa";
 
 export const dynamic = "force-dynamic";
 
 export default async function StoricoCassa({
   searchParams,
 }: {
-  searchParams: Promise<{ dal?: string; al?: string; q?: string; stato?: string }>;
+  searchParams: Promise<{ dal?: string; al?: string; q?: string; stato?: string; errore?: string }>;
 }) {
   const session = await requireSession();
   const sp = await searchParams;
@@ -38,9 +38,8 @@ export default async function StoricoCassa({
   });
 
   // Regola contanti: i dipendenti non vedono i pagamenti in contanti; i passaggi pagati solo in contanti scompaiono dall'elenco.
-  const rows = sales
-    .map((s) => ({ ...s, vis: filterPayments(session, s.payments) }))
-    .filter((s) => session.role === "ADMIN" || s.vis.length > 0 || s.payments.length === 0);
+  const rows = (await Promise.all(sales.map(async (s) => ({ ...s, vis: filterPayments(session, s.payments), editable: await canEditSale(session, s.payments, s.status) }))))
+    .filter((s) => !saleHiddenFor(session, s.payments));
   const totals = new Map<string, number>();
   for (const s of rows) for (const p of s.vis) totals.set(p.method, (totals.get(p.method) ?? 0) + num(p.amount));
   const grand = [...totals.values()].reduce((a, b) => a + b, 0);
@@ -49,6 +48,7 @@ export default async function StoricoCassa({
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h1 className="text-4xl">Documenti emessi</h1>
+        {sp.errore === "modifica" && <p className="w-full text-sm text-danger">Questo passaggio contiene contanti: può modificarlo solo l&apos;amministratore.</p>}
         <Link href="/cassa" className="btn-primary">
           Torna in cassa
         </Link>
@@ -142,11 +142,18 @@ export default async function StoricoCassa({
                       <button className="btn-outline py-1 text-xs">Salda</button>
                     </form>
                   )}
-                  {session.role === "ADMIN" && s.status !== "ANNULLATO" && (
-                    <form action={cancelSale.bind(null, s.id)} className="mt-1">
-                      <button className="text-xs text-danger hover:underline">Annulla</button>
-                    </form>
-                  )}
+                  <div className="mt-1 flex items-center justify-end gap-3">
+                    {s.editable && (
+                      <Link href={`/cassa?modifica=${s.id}`} className="text-xs text-gold-dark hover:underline">
+                        Modifica
+                      </Link>
+                    )}
+                    {session.role === "ADMIN" && s.status !== "ANNULLATO" && (
+                      <form action={cancelSale.bind(null, s.id)}>
+                        <button className="text-xs text-danger hover:underline">Annulla</button>
+                      </form>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}

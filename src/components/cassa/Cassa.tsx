@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { format, parseISO } from "date-fns";
 import { Trash2, Percent, CheckCircle2, Plus, Search, X, LayoutGrid, Receipt } from "lucide-react";
 import { ClientSearch } from "@/components/ClientSearch";
-import { checkout, type CartLine } from "@/lib/actions/cassa";
+import { checkout, updateSale, type CartLine } from "@/lib/actions/cassa";
 import type { PaymentMethod, DocumentType } from "@/generated/prisma/client";
 
 type Svc = { id: string; name: string; price: number; category: string; points: boolean };
@@ -22,6 +22,8 @@ type Initial = {
   operatorId: string | null;
   services: { id: string | null; name: string; price: number }[];
   showNote: string | null;
+  /** passaggio già chiuso da correggere: righe e pagamenti precompilati */
+  edit?: { saleId: string; number: number; lines: CartLine[]; payments: { method: PaymentMethod; amount: number }[]; discount: number; documentType: DocumentType; notes: string } | null;
 };
 
 const eur = (n: number) => n.toLocaleString("it-IT", { style: "currency", currency: "EUR" });
@@ -44,27 +46,30 @@ export function Cassa({
   initial: Initial | null;
 }) {
   const router = useRouter();
-  const [client, setClient] = useState<{ id: string | null; name: string } | null>(initial ? { id: initial.clientId, name: initial.clientName } : null);
+  const edit = initial?.edit ?? null;
+  const [client, setClient] = useState<{ id: string | null; name: string } | null>(initial ? { id: initial.clientId || null, name: initial.clientName } : null);
   const [appointmentId] = useState(initial?.appointmentId ?? null);
   const [defaultOp, setDefaultOp] = useState(initial?.operatorId ?? operators[0]?.id ?? "");
   const [lines, setLines] = useState<CartLine[]>(() =>
-    (initial?.services ?? []).map((s) => {
+    edit
+      ? edit.lines
+      : (initial?.services ?? []).map((s) => {
       const full = services.find((x) => x.id === s.id) ?? services.find((x) => x.name.toLowerCase() === s.name.toLowerCase());
       const price = full?.price ?? s.price;
       return { type: "SERVIZIO", refId: full?.id ?? s.id, name: full?.name ?? s.name, operatorId: initial?.operatorId ?? operators[0]?.id, quantity: 1, listPrice: price, discountPct: 0, price };
-    }),
+        }),
   );
   // "conto": schermata di chiusura conto (da agenda / cliente), "cassa": vista completa con catalogo
   const [view, setView] = useState<"conto" | "cassa">(initial ? "conto" : "cassa");
   const [picker, setPicker] = useState<null | "servizi" | "prodotti">(null);
   const [tab, setTab] = useState<"servizi" | "prodotti">("servizi");
   const [q, setQ] = useState("");
-  const [discount, setDiscount] = useState(0);
-  const [payments, setPayments] = useState<{ method: PaymentMethod; amount: number }[]>([]);
-  const [doc, setDoc] = useState<DocumentType>("NESSUNO");
-  const [notes, setNotes] = useState("");
+  const [discount, setDiscount] = useState(edit?.discount ?? 0);
+  const [payments, setPayments] = useState<{ method: PaymentMethod; amount: number }[]>(edit?.payments ?? []);
+  const [doc, setDoc] = useState<DocumentType>(edit?.documentType ?? "NESSUNO");
+  const [notes, setNotes] = useState(edit?.notes ?? "");
   const [received, setReceived] = useState("");
-  const [done, setDone] = useState<{ number: number } | null>(null);
+  const [done, setDone] = useState<{ id: string; number: number; edited?: boolean } | null>(null);
   const [pending, start] = useTransition();
   const [err, setErr] = useState("");
 
@@ -124,7 +129,7 @@ export function Cassa({
     setErr("");
     start(async () => {
       const points = client?.id ? Math.floor(total) : 0;
-      const res = await checkout({
+      const input = {
         clientId: client?.id ?? null,
         appointmentId,
         lines,
@@ -134,8 +139,13 @@ export function Cassa({
         notes,
         suspended: remaining > 0 ? remaining : 0,
         pointsToAdd: lines.some((l) => services.find((s) => s.id === l.refId)?.points) ? points : 0,
-      });
-      setDone({ number: res.number });
+      };
+      try {
+        const res = edit ? await updateSale(edit.saleId, input) : await checkout(input);
+        setDone({ id: res.id, number: res.number, edited: !!edit });
+      } catch (e) {
+        setErr((e as Error).message || "Errore durante il salvataggio. Riprova.");
+      }
     });
   };
 
@@ -143,13 +153,16 @@ export function Cassa({
     return (
       <div className="card mx-auto max-w-lg p-10 text-center">
         <CheckCircle2 size={56} className="mx-auto text-ok" />
-        <h2 className="mt-4 text-3xl">Pagamento effettuato</h2>
+        <h2 className="mt-4 text-3xl">{done.edited ? "Passaggio aggiornato" : "Pagamento effettuato"}</h2>
         <p className="mt-1 text-grey">
           Passaggio cassa n. {done.number} · {eur(total)}
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button className="btn-outline" onClick={() => window.print()}>
             Stampa ricevuta
+          </button>
+          <button className="btn-outline" onClick={() => window.location.assign(`/cassa?modifica=${done.id}`)}>
+            Modifica passaggio
           </button>
           {appointmentId && (
             <button className="btn-outline" onClick={() => router.push("/agenda")}>
@@ -255,7 +268,7 @@ export function Cassa({
           Svuota
         </button>
         <button className="btn-primary flex-[2]" disabled={pending || !lines.length} onClick={submit}>
-          {pending ? "Attendere…" : remaining > 0 && payments.length ? "Chiudi con sospeso" : "Chiudi il conto"}
+          {pending ? "Attendere…" : edit ? "Salva modifiche" : remaining > 0 && payments.length ? "Chiudi con sospeso" : "Chiudi il conto"}
         </button>
       </div>
     </>
@@ -277,7 +290,8 @@ export function Cassa({
         <div className="card p-4 sm:p-5">
           <div className="mb-3 flex flex-wrap items-center gap-3">
             <Receipt size={18} className="text-gold" />
-            <h2 className="text-xl">Chiusura conto</h2>
+            <h2 className="text-xl">{edit ? `Modifica passaggio n. ${edit.number}` : "Chiusura conto"}</h2>
+            {edit && <span className="badge bg-warn/15 text-warn">Correggi righe, prezzi o pagamento e salva</span>}
             <button className="btn-ghost ml-auto py-1 text-xs" onClick={() => setView("cassa")}>
               <LayoutGrid size={14} /> Cassa completa
             </button>

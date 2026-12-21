@@ -115,6 +115,85 @@ async function computeFrequency(tx: { sale: { findMany: typeof prisma.sale.findM
   return "occasionale";
 }
 
+/** Un passaggio chiuso può essere corretto (metodo di pagamento, prezzi, righe, sconto…): l'admin sempre, lo staff solo se non ci sono contanti. */
+export async function canEditSale(session: { role: string }, payments: { method: PaymentMethod }[], status: string) {
+  if (status === "ANNULLATO") return false;
+  if (session.role === "ADMIN") return true;
+  return !payments.some((p) => p.method === "CONTANTI");
+}
+
+/** Modifica un passaggio cassa già chiuso: sostituisce righe e pagamenti, riallinea magazzino, credito e sospeso. */
+export async function updateSale(saleId: string, input: CheckoutInput) {
+  const session = await requireSession();
+  if (!input.lines.length) throw new Error("Nessuna voce in cassa");
+  const old = await prisma.sale.findUniqueOrThrow({ where: { id: saleId }, include: { items: true, payments: true } });
+  if (!(await canEditSale(session, old.payments, old.status))) throw new Error("Questo passaggio può essere modificato solo dall'amministratore");
+  const subtotal = round(input.lines.reduce((a, l) => a + l.price, 0));
+  const total = round(Math.max(0, subtotal - input.discount));
+  const paid = round(input.payments.reduce((a, p) => a + p.amount, 0));
+  const suspended = round(Math.max(0, total - paid));
+  const clientId = input.clientId || old.clientId || null;
+
+  await prisma.$transaction(async (tx) => {
+    // 1) magazzino: rimetti a posto le vecchie righe prodotto
+    for (const it of old.items) {
+      if (it.productId) {
+        await tx.product.update({ where: { id: it.productId }, data: { stock: { increment: it.quantity } } });
+        await tx.stockMovement.create({ data: { productId: it.productId, type: "RETTIFICA", quantity: it.quantity, description: `Modifica cassa #${old.number} (storno)` } });
+      }
+    }
+    await tx.saleItem.deleteMany({ where: { saleId } });
+    await tx.payment.deleteMany({ where: { saleId } });
+    // 2) credito / sospeso legati a questo passaggio: ricalcolati da zero
+    if (old.clientId) await tx.creditMovement.deleteMany({ where: { clientId: old.clientId, note: { in: [`Pagamento cassa #${old.number}`, `Sospeso cassa #${old.number}`] } } });
+    await tx.sale.update({
+      where: { id: saleId },
+      data: {
+        clientId,
+        status: suspended > 0 ? "SOSPESO" : "COMPLETATO",
+        documentType: input.documentType,
+        subtotal,
+        discount: input.discount,
+        total,
+        paid,
+        suspended,
+        notes: input.notes || null,
+        items: {
+          create: input.lines.map((l) => ({
+            type: l.type,
+            serviceId: l.type === "SERVIZIO" ? l.refId ?? null : null,
+            productId: l.type === "PRODOTTO" ? l.refId ?? null : null,
+            name: l.name,
+            operatorId: l.operatorId || null,
+            quantity: l.quantity,
+            listPrice: l.listPrice,
+            discountPct: l.discountPct,
+            price: l.price,
+            proposal: !!l.proposal,
+          })),
+        },
+        payments: { create: input.payments.filter((p) => p.amount > 0).map((p) => ({ method: p.method, amount: p.amount })) },
+      },
+    });
+    for (const l of input.lines) {
+      if (l.type === "PRODOTTO" && l.refId) {
+        await tx.product.update({ where: { id: l.refId }, data: { stock: { decrement: l.quantity } } });
+        await tx.stockMovement.create({ data: { productId: l.refId, type: "VENDITA", quantity: -l.quantity, value: l.price, description: `Modifica cassa #${old.number}` } });
+      }
+    }
+    if (clientId) {
+      const credit = input.payments.find((p) => p.method === "CREDITO");
+      if (credit && credit.amount > 0) await tx.creditMovement.create({ data: { clientId, amount: -credit.amount, kind: "prepagato", note: `Pagamento cassa #${old.number}` } });
+      if (suspended > 0) await tx.creditMovement.create({ data: { clientId, amount: -suspended, kind: "sospeso", note: `Sospeso cassa #${old.number}` } });
+    }
+  });
+  revalidatePath("/cassa");
+  revalidatePath("/cassa/storico");
+  revalidatePath("/clienti");
+  revalidatePath("/");
+  return { id: saleId, number: old.number };
+}
+
 export async function cancelSale(id: string) {
   const s = await requireSession();
   if (s.role !== "ADMIN") throw new Error("Solo l'amministratore può annullare un passaggio cassa");

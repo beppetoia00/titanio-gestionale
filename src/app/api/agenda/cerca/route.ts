@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { appointmentsWhereFor } from "@/lib/money";
 
 /** Ricerca appuntamenti per nome cliente (passati e futuri): usata dal "Cerca appuntamento" in agenda */
 export async function GET(req: Request) {
@@ -15,13 +16,13 @@ export async function GET(req: Request) {
   const now = new Date();
   const [futuri, passati] = await Promise.all([
     prisma.appointment.findMany({
-      where: { startAt: { gte: now }, status: { not: "ANNULLATO" }, OR: [{ client: clientMatch }, { clientName: { contains: q, mode: "insensitive" } }] },
+      where: { startAt: { gte: now }, status: { not: "ANNULLATO" }, OR: [{ client: clientMatch }, { clientName: { contains: q, mode: "insensitive" } }], AND: [appointmentsWhereFor(session)] },
       include: { client: { select: { firstName: true, lastName: true, blacklist: true } }, operator: { select: { name: true } }, services: { select: { name: true } } },
       orderBy: { startAt: "asc" },
       take: 10,
     }),
     prisma.appointment.findMany({
-      where: { startAt: { lt: now }, status: { not: "ANNULLATO" }, OR: [{ client: clientMatch }, { clientName: { contains: q, mode: "insensitive" } }] },
+      where: { startAt: { lt: now }, status: { not: "ANNULLATO" }, OR: [{ client: clientMatch }, { clientName: { contains: q, mode: "insensitive" } }], AND: [appointmentsWhereFor(session)] },
       include: { client: { select: { firstName: true, lastName: true, blacklist: true } }, operator: { select: { name: true } }, services: { select: { name: true } } },
       orderBy: { startAt: "desc" },
       take: 10,

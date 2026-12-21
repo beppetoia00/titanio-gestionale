@@ -1,7 +1,7 @@
 import { startOfDay, endOfDay, parseISO, isValid } from "date-fns";
 import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
-import { contactsVisibleTo } from "@/lib/money";
+import { contactsVisibleTo, appointmentsWhereFor } from "@/lib/money";
 import { AgendaBoard } from "@/components/agenda/AgendaBoard";
 
 export const dynamic = "force-dynamic";
@@ -22,7 +22,7 @@ export default async function AgendaPage({
     prisma.operator.findMany({ where: { active: true, showInAgenda: true }, orderBy: { sortOrder: "asc" } }),
     prisma.service.findMany({ where: { active: true }, include: { category: true }, orderBy: [{ category: { name: "asc" } }, { name: "asc" }] }),
     prisma.appointment.findMany({
-      where: { startAt: { gte: startOfDay(day), lte: endOfDay(day) } },
+      where: { startAt: { gte: startOfDay(day), lte: endOfDay(day) }, ...appointmentsWhereFor(session) },
       include: { client: { select: { id: true, firstName: true, lastName: true, mobile: true, notes: true, showNoteInCassa: true, blacklist: true } }, services: true, operator: true },
       orderBy: { startAt: "asc" },
     }),

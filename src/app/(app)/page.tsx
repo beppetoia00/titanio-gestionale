@@ -3,7 +3,7 @@ import { startOfDay, endOfDay, subDays, format, startOfMonth } from "date-fns";
 import { it } from "date-fns/locale";
 import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
-import { eur, num, paymentsWhereFor } from "@/lib/money";
+import { eur, num, paymentsWhereFor, salesWhereFor, appointmentsWhereFor } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
 
@@ -12,12 +12,12 @@ export default async function Dashboard() {
   const now = new Date();
   const [today, lastSales, absent, inProgress, monthPayments, msgQueue, birthdays] = await Promise.all([
     prisma.appointment.findMany({
-      where: { startAt: { gte: startOfDay(now), lte: endOfDay(now) }, status: { notIn: ["ANNULLATO"] } },
+      where: { startAt: { gte: startOfDay(now), lte: endOfDay(now) }, status: { notIn: ["ANNULLATO"] }, ...appointmentsWhereFor(session) },
       include: { client: true, operator: true, services: true },
       orderBy: { startAt: "asc" },
     }),
     prisma.sale.findMany({
-      where: { status: "COMPLETATO" },
+      where: { status: "COMPLETATO", ...salesWhereFor(session) },
       include: { client: true, payments: { where: paymentsWhereFor(session) } },
       orderBy: { date: "desc" },
       take: 6,
@@ -64,11 +64,11 @@ export default async function Dashboard() {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Appuntamenti oggi" value={String(today.length)} hint={`${inProgress} in lavorazione`} />
-        <Stat
-          label={session.role === "ADMIN" ? "Incasso del mese" : "Incasso del mese (elettronico)"}
-          value={eur(num(monthPayments._sum.amount))}
-          hint={format(now, "MMMM", { locale: it })}
-        />
+        {session.role === "ADMIN" ? (
+          <Stat label="Incasso del mese" value={eur(num(monthPayments._sum.amount))} hint={format(now, "MMMM", { locale: it })} />
+        ) : (
+          <Stat label="Completati oggi" value={String(today.filter((a) => a.status === "COMPLETATO").length)} hint="passaggi chiusi" />
+        )}
         <Stat label="Clienti assenti da 60 giorni" value={String(absent)} hint="da recuperare" accent />
         <Stat label="WhatsApp in coda" value={String(msgQueue)} hint={`${Number(birthdays[0]?.count ?? 0)} compleanni oggi`} />
       </div>

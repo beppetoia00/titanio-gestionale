@@ -38,6 +38,18 @@ export const contactsVisibleTo = (session: Session | null) => session?.role === 
 export const paymentsWhereFor = (session: Session | null) =>
   session?.role === "ADMIN" ? {} : { method: { not: "CONTANTI" as PaymentMethod } };
 
+/** Regola Titanio: lo staff non deve sapere chi ha pagato in contanti → un passaggio con anche un solo pagamento in contanti sparisce del tutto (storico, scheda cliente, dashboard, agenda). */
+export const saleHiddenFor = (session: Session | null, payments: { method: PaymentMethod }[]) =>
+  session?.role !== "ADMIN" && payments.some((p) => p.method === "CONTANTI");
+
+/** Filtro Prisma per le vendite visibili al ruolo (per lo staff: nessun pagamento in contanti). */
+export const salesWhereFor = (session: Session | null) =>
+  session?.role === "ADMIN" ? {} : { payments: { none: { method: "CONTANTI" as PaymentMethod } } };
+
+/** Filtro Prisma per gli appuntamenti visibili al ruolo: per lo staff spariscono quelli chiusi in cassa con contanti. */
+export const appointmentsWhereFor = (session: Session | null) =>
+  session?.role === "ADMIN" ? {} : { OR: [{ sale: null }, { sale: { payments: { none: { method: "CONTANTI" as PaymentMethod } } } }] };
+
 /** Filtra una lista di pagamenti secondo il ruolo. */
 export function filterPayments<T extends { method: PaymentMethod }>(session: Session | null, payments: T[]) {
   return payments.filter((p) => paymentVisibleTo(session, p.method));

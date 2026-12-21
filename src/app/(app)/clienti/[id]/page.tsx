@@ -4,7 +4,7 @@ import { format, differenceInDays } from "date-fns";
 import { it } from "date-fns/locale";
 import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
-import { contactsVisibleTo, eur, num, filterPayments, PAYMENT_LABEL } from "@/lib/money";
+import { contactsVisibleTo, eur, num, filterPayments, PAYMENT_LABEL, saleHiddenFor, appointmentsWhereFor } from "@/lib/money";
 import { waLink } from "@/lib/messaging/whatsapp";
 import { addTechnicalNote, deleteClient, movePoints, moveCredit } from "@/lib/actions/clienti";
 
@@ -44,7 +44,7 @@ export default async function SchedaCliente({
         include: { items: { include: { operator: true } }, payments: true },
       },
       techNotes: { orderBy: { createdAt: "desc" }, include: { type: true, operator: true } },
-      appointments: { orderBy: { startAt: "desc" }, take: 60, include: { operator: true, services: true } },
+      appointments: { where: appointmentsWhereFor(session), orderBy: { startAt: "desc" }, take: 60, include: { operator: true, services: true } },
       pointsMovements: { orderBy: { createdAt: "desc" }, take: 50 },
       creditMovements: { orderBy: { createdAt: "desc" }, take: 50 },
       subscriptions: { include: { plan: true }, orderBy: { createdAt: "desc" } },
@@ -56,9 +56,9 @@ export default async function SchedaCliente({
   // Regola contanti: i dipendenti non vedono i pagamenti in contanti, nemmeno nello storico.
   const sales = c.sales
     .map((s) => ({ ...s, visiblePayments: filterPayments(session, s.payments) }))
-    .filter((s) => session.role === "ADMIN" || s.visiblePayments.length > 0 || s.payments.length === 0);
+    .filter((s) => !saleHiddenFor(session, s.payments));
   const visibleRevenue = sales.reduce((a, s) => a + s.visiblePayments.reduce((x, p) => x + num(p.amount), 0), 0);
-  const last = c.sales[0];
+  const last = sales[0];
   const lastDays = last ? differenceInDays(new Date(), last.date) : null;
   const avg = sales.length ? visibleRevenue / sales.length : 0;
   const credit = c.creditMovements.reduce((a, m) => a + num(m.amount), 0);
@@ -150,8 +150,8 @@ export default async function SchedaCliente({
             <Row label="Data di acquisizione" value={format(c.registeredAt, "dd/MM/yyyy")} />
             <Row label="Punti" value={String(c.points)} />
             <Row label="Passaggi in cassa" value={String(sales.length)} />
-            <Row label={session.role === "ADMIN" ? "Media fiche" : "Media fiche (elettronico)"} value={eur(avg)} />
-            <Row label={session.role === "ADMIN" ? "Fatturato totale" : "Fatturato (elettronico)"} value={eur(visibleRevenue)} />
+            {session.role === "ADMIN" && <Row label="Media fiche" value={eur(avg)} />}
+            {session.role === "ADMIN" && <Row label="Fatturato totale" value={eur(visibleRevenue)} />}
             <Row label="Sospeso" value={eur(suspended)} />
             <Row label="Credito prepagato" value={eur(credit)} />
             <Row label="Operatore preferito" value={c.preferredOperator?.name ?? "– –"} />
@@ -170,7 +170,14 @@ export default async function SchedaCliente({
                   <div key={s.id} className="card p-4">
                     <div className="mb-2 flex items-center justify-between text-sm">
                       <span className="badge bg-ivory text-stone">{list.length - i}</span>
-                      <span className="text-grey">{format(s.date, "d MMMM yyyy · HH:mm", { locale: it })}</span>
+                      <span className="flex items-center gap-3 text-grey">
+                        {format(s.date, "d MMMM yyyy · HH:mm", { locale: it })}
+                        {s.status !== "ANNULLATO" && (session.role === "ADMIN" || !s.payments.some((p) => p.method === "CONTANTI")) && (
+                          <Link href={`/cassa?modifica=${s.id}`} className="text-xs text-gold-dark hover:underline">
+                            Modifica
+                          </Link>
+                        )}
+                      </span>
                     </div>
                     <table className="table">
                       <tbody>

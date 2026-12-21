@@ -3,6 +3,8 @@ import { startOfDay } from "date-fns";
 import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
 import { Cassa } from "@/components/cassa/Cassa";
+import { canEditSale } from "@/lib/actions/cassa";
+import { redirect } from "next/navigation";
 import { num } from "@/lib/money";
 
 export const dynamic = "force-dynamic";
@@ -10,10 +12,17 @@ export const dynamic = "force-dynamic";
 export default async function CassaPage({
   searchParams,
 }: {
-  searchParams: Promise<{ cliente?: string; appuntamento?: string }>;
+  searchParams: Promise<{ cliente?: string; appuntamento?: string; modifica?: string }>;
 }) {
   const session = await requireSession();
-  const { cliente, appuntamento } = await searchParams;
+  const { cliente: clienteParam, appuntamento, modifica } = await searchParams;
+  // Modifica di un passaggio già chiuso: si riparte dal suo cliente, con righe e pagamenti precompilati
+  const editSale = modifica
+    ? await prisma.sale.findUnique({ where: { id: modifica }, include: { items: true, payments: true } })
+    : null;
+  if (modifica && !editSale) redirect("/cassa/storico");
+  if (editSale && !(await canEditSale(session, editSale.payments, editSale.status))) redirect("/cassa/storico?errore=modifica");
+  const cliente = editSale?.clientId ?? clienteParam;
 
   const [operators, services, products, inProgress, client, appointment, suspended] = await Promise.all([
     prisma.operator.findMany({ where: { active: true, showInCassa: true }, orderBy: { sortOrder: "asc" } }),
@@ -42,6 +51,28 @@ export default async function CassaPage({
   const c = client ?? appointment?.client ?? null;
   const credit = c ? c.creditMovements.reduce((a, m) => a + num(m.amount), 0) : 0;
   const susp = suspended.reduce((a, s) => a + num(s.suspended), 0);
+
+  const editBlock = editSale
+    ? {
+        saleId: editSale.id,
+        number: editSale.number,
+        lines: editSale.items.map((i) => ({
+          type: i.type,
+          refId: i.serviceId ?? i.productId ?? null,
+          name: i.name,
+          operatorId: i.operatorId,
+          quantity: i.quantity,
+          listPrice: num(i.listPrice),
+          discountPct: num(i.discountPct),
+          price: num(i.price),
+          proposal: i.proposal,
+        })),
+        payments: editSale.payments.map((p) => ({ method: p.method, amount: num(p.amount) })),
+        discount: num(editSale.discount),
+        documentType: editSale.documentType,
+        notes: editSale.notes ?? "",
+      }
+    : null;
 
   return (
     <div className="space-y-4">
@@ -85,8 +116,11 @@ export default async function CassaPage({
                 operatorId: appointment?.operatorId ?? null,
                 services: appointment?.services.map((s) => ({ id: s.serviceId, name: s.name, price: s.price ? Number(s.price) : 0 })) ?? [],
                 showNote: c.showNoteInCassa ? c.notes : null,
+                edit: editBlock,
               }
-            : null
+            : editSale
+              ? { clientId: "", clientName: "Occasionale", credit: 0, suspended: 0, subscriptions: [], appointmentId: null, operatorId: null, services: [], showNote: null, edit: editBlock }
+              : null
         }
       />
     </div>

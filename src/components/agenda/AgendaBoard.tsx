@@ -1334,9 +1334,18 @@ function AppointmentEditor({
                       <span className="truncate">
                         {i + 1}. {s.name}
                       </span>
-                      <span className="shrink-0 text-grey">
+                      <span className="flex shrink-0 items-center gap-1 text-grey">
                         {fmt(from)}–{fmt(to)}
                         {s.operatorMin < s.duration && <span className="ml-1 rounded bg-white px-1 text-[10px]">posa {s.duration - s.operatorMin}′</span>}
+                        <button
+                          type="button"
+                          aria-label={`Elimina ${s.name}`}
+                          title="Elimina questo servizio dall'appuntamento"
+                          onClick={() => setSvc(svc.filter((_, j) => j !== i))}
+                          className="ml-1 rounded-full p-0.5 text-grey transition hover:bg-danger/10 hover:text-danger"
+                        >
+                          <X size={14} />
+                        </button>
                       </span>
                     </li>
                   );

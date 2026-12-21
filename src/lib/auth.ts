@@ -65,6 +65,12 @@ export async function requireAdmin(): Promise<Session> {
 export const isAdmin = (s: Session | null) => s?.role === "ADMIN";
 
 export async function login(email: string, password: string) {
+  // Primo avvio: database vuoto → crea salone, utenti base e modelli messaggi,
+  // così il titolare può entrare subito con le credenziali iniziali.
+  if ((await prisma.user.count()) === 0) {
+    const { runSeed } = await import("./seed");
+    await runSeed(prisma);
+  }
   const user = await prisma.user.findUnique({ where: { email: email.toLowerCase().trim() } });
   if (!user || !user.active) return null;
   const ok = await bcrypt.compare(password, user.passwordHash);

@@ -561,23 +561,20 @@ export function AgendaBoard(props: {
                               )}
                             </div>
                             {card.posa > 0 && (
+                              /* tempo di posa: nessun blocco, restano le caselle vuote della griglia (come WeGest); resta solo la maniglia invisibile in fondo per allungare/accorciare la posa */
                               <div
-                                className="agenda-posa pointer-events-auto absolute left-0 right-0 flex items-start justify-end rounded-md pr-1 pt-0.5 text-[9px] font-semibold uppercase tracking-wider text-white shadow-sm"
-                                style={{ top: (card.offset + card.height) * pxPerMin + 1, height: Math.max(0, card.posa * pxPerMin - 2), borderColor: bg, background: `color-mix(in srgb, ${bg} 72%, white)` }}
-                                title={`Tempo di posa (${card.posa}′): ${o.name} è libera. Clicca per prenotare un'altra cliente.`}
-                                onClick={(ev) => {
-                                  ev.stopPropagation();
-                                  onCellClick(o.id, startMinutes + card.offset + card.height);
-                                }}
+                                className="agenda-posa pointer-events-none absolute left-0 right-0"
+                                style={{ top: (card.offset + card.height) * pxPerMin + 1, height: Math.max(0, card.posa * pxPerMin - 2), color: bg }}
                               >
-                                {card.posa * pxPerMin >= 16 && <span>posa {card.posa}′</span>}
-                                {/* maniglia: trascina il bordo inferiore della posa per allungarla o accorciarla */}
                                 <div
-                                  className="agenda-handle absolute bottom-0 left-0 right-0"
-                                  title={`Posa: trascina per cambiare i minuti (ora ${card.posa}′)`}
+                                  className="agenda-handle pointer-events-auto absolute bottom-0 left-0 right-0"
+                                  title={`Posa ${card.posa}′: trascina per cambiare i minuti`}
                                   onPointerDown={(ev) => beginResize(ev, a, card.segs[card.segs.length - 1].index, "posa")}
                                   onClick={(ev) => ev.stopPropagation()}
                                 />
+                                {resizing?.id === a.id && resizing.kind === "posa" && card.segs.some((x) => x.index === resizing.idx) && (
+                                  <span className="pointer-events-none absolute bottom-1 right-1 rounded bg-black/70 px-1 text-[10px] font-semibold text-white">posa {resizing.value}′</span>
+                                )}
                               </div>
                             )}
                           </Fragment>

@@ -21,7 +21,7 @@ type Appt = {
   clientMobile: string | null;
   isNew?: boolean; // primo appuntamento in assoluto del cliente
   clientNote: string | null;
-  blacklist?: boolean; // solo admin: cliente in blacklist
+  blacklist?: boolean; // cliente in blacklist
   operatorId: string | null;
   startAt: string;
   endAt: string;
@@ -742,6 +742,9 @@ function AppointmentEditor({
 }) {
   const [clientId, setClientId] = useState<string | null>(value.clientId ?? null);
   const [clientName, setClientName] = useState(value.clientName ?? "");
+  // cliente nuova, non in anagrafica: creata al volo insieme all'appuntamento
+  const [newClient, setNewClient] = useState<{ firstName: string; lastName: string; mobile: string } | null>(null);
+  const [noCard, setNoCard] = useState(!!value.clientName && !value.clientId);
   const [operatorId, setOperatorId] = useState(value.operatorId);
   const [date, setDate] = useState(format(parseISO(value.startAt), "yyyy-MM-dd"));
   const [time, setTime] = useState(format(parseISO(value.startAt), "HH:mm"));
@@ -767,7 +770,8 @@ function AppointmentEditor({
 
   const submit = (force = false) => {
     if (!svc.length) return setErr("Seleziona almeno un servizio");
-    if (!clientId && !clientName.trim()) return setErr("Scegli un cliente o scrivi un nome");
+    if (!clientId && newClient && (!newClient.firstName.trim() || !newClient.lastName.trim())) return setErr("Scrivi nome e cognome della nuova cliente");
+    if (!clientId && !newClient && !clientName.trim()) return setErr("Scegli una cliente, creane una nuova o scrivi un nome");
     setErr("");
     setConflict(false);
     start(async () => {
@@ -775,7 +779,8 @@ function AppointmentEditor({
         force,
         id: value.id,
         clientId,
-        clientName: clientId ? null : clientName,
+        clientName: clientId || newClient ? null : clientName,
+        newClient: clientId ? null : newClient,
         operatorId,
         startAt: new Date(`${date}T${time}:00`).toISOString(),
         serviceIds: svc,
@@ -807,10 +812,37 @@ function AppointmentEditor({
                 </button>
               </div>
             ) : (
-              <>
-                <ClientSearch placeholder="Cerca cliente…" onPick={(c) => { setClientId(c.id); setClientName(`${c.lastName} ${c.firstName}`); }} />
-                <input className="input mt-2" placeholder="…oppure nome senza scheda" value={clientName} onChange={(e) => setClientName(e.target.value)} />
-              </>
+              newClient ? (
+                <div className="space-y-2 rounded-xl border border-gold bg-gold/10 p-3">
+                  <div className="flex items-center justify-between">
+                    <b className="text-sm">Nuova cliente</b>
+                    <button type="button" className="text-xs underline" onClick={() => setNewClient(null)}>
+                      annulla
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input className="input" placeholder="Nome" autoFocus value={newClient.firstName} onChange={(e) => setNewClient({ ...newClient, firstName: e.target.value })} />
+                    <input className="input" placeholder="Cognome" value={newClient.lastName} onChange={(e) => setNewClient({ ...newClient, lastName: e.target.value })} />
+                  </div>
+                  <input className="input" type="tel" inputMode="tel" placeholder="Cellulare (per WhatsApp e promemoria)" value={newClient.mobile} onChange={(e) => setNewClient({ ...newClient, mobile: e.target.value })} />
+                  <p className="text-[11px] text-grey">La scheda cliente viene creata in anagrafica insieme all'appuntamento.</p>
+                </div>
+              ) : (
+                <>
+                  <ClientSearch placeholder="Cerca cliente…" onPick={(c) => { setClientId(c.id); setClientName(`${c.lastName} ${c.firstName}`); setNoCard(false); }} />
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <button type="button" className="btn-outline px-3 py-1.5 text-xs" onClick={() => { setNewClient({ firstName: "", lastName: "", mobile: "" }); setClientName(""); setNoCard(false); }}>
+                      <Plus size={14} /> Nuova cliente (non in anagrafica)
+                    </button>
+                    {!noCard && (
+                      <button type="button" className="text-xs text-grey underline" onClick={() => setNoCard(true)}>
+                        solo un nome, senza scheda
+                      </button>
+                    )}
+                  </div>
+                  {noCard && <input className="input mt-2" placeholder="Nome senza scheda (cliente occasionale)" value={clientName} onChange={(e) => setClientName(e.target.value)} />}
+                </>
+              )
             )}
           </div>
           <div className="grid grid-cols-2 gap-2">

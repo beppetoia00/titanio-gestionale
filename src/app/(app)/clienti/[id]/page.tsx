@@ -7,7 +7,8 @@ import { requireSession } from "@/lib/auth";
 import { contactsVisibleTo, eur, num, filterPayments, PAYMENT_LABEL, saleHiddenFor, appointmentsWhereFor } from "@/lib/money";
 import { waLink } from "@/lib/messaging/whatsapp";
 import { hideCashAppointments } from "@/lib/staff-visibility";
-import { addTechnicalNote, deleteClient, movePoints, moveCredit } from "@/lib/actions/clienti";
+import { addTechnicalNote, deleteClient, movePoints, moveCredit, toggleBlacklist } from "@/lib/actions/clienti";
+import { ConfirmButton } from "@/components/ui/ConfirmButton";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +88,7 @@ export default async function SchedaCliente({
               {nextApp && ` · prossimo appuntamento ${format(nextApp.startAt, "d MMM HH:mm", { locale: it })}`}
             </p>
             <div className="mt-2 flex flex-wrap gap-1">
-              {c.blacklist && session.role === "ADMIN" && <span className="badge bg-black font-bold uppercase tracking-wider text-danger">Blacklist</span>}
+              {c.blacklist && <span className="badge bg-black font-bold uppercase tracking-wider text-danger">Blacklist</span>}
               {c.tags.map((t) => (
                 <span key={t.tagId} className="badge bg-ivory text-stone">
                   {t.tag.name}
@@ -107,6 +108,14 @@ export default async function SchedaCliente({
             <Link href={`/cassa?cliente=${c.id}`} className="btn-primary">
               Passa in cassa
             </Link>
+            <form action={toggleBlacklist.bind(null, c.id)}>
+              <ConfirmButton
+                className={c.blacklist ? "btn-outline" : "btn-outline border-danger/40 text-danger"}
+                message={c.blacklist ? "Togliere la cliente dalla blacklist?" : "Mettere la cliente in blacklist? In agenda, chat e ricerche comparirà in nero con la scritta rossa BLACKLIST."}
+              >
+                {c.blacklist ? "Togli dalla blacklist" : "Blacklist"}
+              </ConfirmButton>
+            </form>
             <Link href={`/clienti/${c.id}/modifica`} className="btn-outline">
               Modifica profilo
             </Link>

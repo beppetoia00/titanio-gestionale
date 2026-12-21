@@ -46,13 +46,13 @@ export default async function Chat({ params }: { params: Promise<{ key: string }
         <Link href="/messaggi" className="btn-ghost -ml-2 px-2" aria-label="Torna alle conversazioni">
           <ArrowLeft size={20} />
         </Link>
-        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${client?.blacklist && session.role === "ADMIN" ? "bg-black text-danger" : "bg-ivory"}`}>
+        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${client?.blacklist ? "bg-black text-danger" : "bg-ivory"}`}>
           <User size={18} />
         </div>
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium">
             {title}
-            {client?.blacklist && session.role === "ADMIN" && <span className="ml-2 rounded bg-black px-1.5 py-0.5 text-[10px] font-bold uppercase text-danger">Blacklist</span>}
+            {client?.blacklist && <span className="ml-2 rounded bg-black px-1.5 py-0.5 text-[10px] font-bold uppercase text-danger">Blacklist</span>}
           </p>
           <p className="truncate text-xs text-grey">{to ? maskPhone(to, session) : ""}{!to && "nessun numero in scheda"}</p>
         </div>

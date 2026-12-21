@@ -25,6 +25,6 @@ export async function GET(req: Request) {
     orderBy: [{ lastName: "asc" }, { firstName: "asc" }],
     take: 12,
   });
-  const out = hits.map((h) => ({ ...h, mobile: contactsVisibleTo(session) ? h.mobile : null, blacklist: session.role === "ADMIN" ? h.blacklist : false }));
+  const out = hits.map((h) => ({ ...h, mobile: contactsVisibleTo(session) ? h.mobile : null, blacklist: h.blacklist }));
   return NextResponse.json(out);
 }

@@ -57,7 +57,7 @@ export default async function AgendaPage({
         clientMobile: showContacts ? a.client?.mobile ?? null : null,
         isNew: !!a.clientId && !conStorico.has(a.clientId),
         clientNote: a.client?.showNoteInCassa ? a.client.notes : null,
-        blacklist: session.role === "ADMIN" && !!a.client?.blacklist,
+        blacklist: !!a.client?.blacklist,
         operatorId: a.operatorId,
         startAt: a.startAt.toISOString(),
         endAt: a.endAt.toISOString(),

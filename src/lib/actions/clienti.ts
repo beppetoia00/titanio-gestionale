@@ -102,7 +102,7 @@ export async function updateClient(id: string, formData: FormData) {
     data: {
       ...data,
       // la blacklist la gestisce solo l'amministratore
-      ...(s.role === "ADMIN" ? { blacklist: !!parsed.data.blacklist } : {}),
+      blacklist: !!parsed.data.blacklist,
       privacyDate: data.privacyAccepted ? (prev.privacyDate ?? new Date()) : null,
     },
   });
@@ -150,4 +150,13 @@ export async function moveCredit(clientId: string, formData: FormData) {
   const note = String(formData.get("note") ?? "") || null;
   await prisma.creditMovement.create({ data: { clientId, amount, kind, note } });
   revalidatePath(`/clienti/${clientId}`);
+}
+
+/** Interruttore rapido blacklist dalla scheda cliente (admin e staff). */
+export async function toggleBlacklist(id: string) {
+  await requireSession();
+  const c = await prisma.client.findUniqueOrThrow({ where: { id }, select: { blacklist: true } });
+  await prisma.client.update({ where: { id }, data: { blacklist: !c.blacklist } });
+  revalidatePath(`/clienti/${id}`);
+  revalidatePath("/agenda");
 }

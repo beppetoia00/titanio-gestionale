@@ -37,7 +37,7 @@ export async function GET(req: Request) {
     operator: a.operator?.name ?? "",
     services: a.services.map((s) => s.name).join(", "),
     status: a.status,
-    blacklist: session.role === "ADMIN" && !!a.client?.blacklist,
+    blacklist: !!a.client?.blacklist,
   });
   return NextResponse.json({ futuri: futuri.map(map), passati: passati.map(map) });
 }

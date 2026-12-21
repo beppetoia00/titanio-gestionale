@@ -58,7 +58,7 @@ export async function listConversations(session: Session | null, q?: string): Pr
       phone: maskPhone(m.to, session),
       last: { body: m.body, createdAt: m.createdAt, inbound: m.inbound, status: m.status },
       unread: unreadBy.get(m.to) ?? 0,
-      blacklist: session?.role === "ADMIN" && !!m.client?.blacklist,
+      blacklist: !!m.client?.blacklist,
     }))
     .sort((a, b) => b.last.createdAt.getTime() - a.last.createdAt.getTime());
   if (!q) return list;

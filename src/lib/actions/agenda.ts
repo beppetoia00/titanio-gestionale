@@ -7,9 +7,15 @@ import { requireSession } from "@/lib/auth";
 import { enqueueAutomation, rescheduleReminder, cancelQueued } from "@/lib/messaging/automations";
 import { fireCrmEvent } from "@/lib/crm";
 import { syncAppointmentToGoogle, deleteGoogleEvent } from "@/lib/google-calendar";
+import { findClientByPhone } from "@/lib/messaging/chat";
+import { normalizePhone } from "@/lib/messaging/whatsapp";
+
+const cap = (s: string) => s.toLowerCase().replace(/(^|[\s'’-])(\p{L})/gu, (m, a, b) => a + b.toUpperCase());
 import type { AppointmentStatus } from "@/generated/prisma/client";
 
 export type AppointmentInput = {
+  /** cliente non ancora in anagrafica: viene creata al volo insieme all'appuntamento (se il cellulare esiste già, si riusa quella scheda) */
+  newClient?: { firstName: string; lastName: string; mobile?: string | null } | null;
   id?: string;
   clientId?: string | null;
   clientName?: string | null;
@@ -57,6 +63,20 @@ async function findConflict(operatorId: string, startAt: Date, endAt: Date, mine
 
 export async function saveAppointment(input: AppointmentInput): Promise<{ id: string } | { error: string; conflict?: boolean }> {
   await requireSession();
+  if (!input.clientId && input.newClient) {
+    const firstName = cap(input.newClient.firstName.trim());
+    const lastName = cap(input.newClient.lastName.trim());
+    if (!firstName || !lastName) return { error: "Nome e cognome della nuova cliente sono obbligatori" };
+    const mobile = input.newClient.mobile?.replace(/[^\d+]/g, "") || null;
+    const existing = mobile ? await findClientByPhone(normalizePhone(mobile)) : null;
+    if (existing) input.clientId = existing.id;
+    else {
+      const c = await prisma.client.create({ data: { firstName, lastName, mobile, whatsappOptIn: true, active: true }, select: { id: true } });
+      input.clientId = c.id;
+      await fireCrmEvent("client.created", c.id).catch(() => null);
+    }
+    input.clientName = null;
+  }
   const services = await prisma.service.findMany({ where: { id: { in: input.serviceIds } } });
   const ordered = input.serviceIds.map((id) => services.find((s) => s.id === id)!).filter(Boolean);
   const duration = Math.max(15, ordered.reduce((a, s) => a + s.durationClient, 0));

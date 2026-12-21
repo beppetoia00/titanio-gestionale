@@ -12,7 +12,7 @@ type Props = {
   isAdmin?: boolean;
 };
 
-export function ClientForm({ action, client, operators, sources, error, submitLabel, canEditContacts = true, isAdmin = false }: Props) {
+export function ClientForm({ action, client, operators, sources, error, submitLabel, canEditContacts = true }: Props) {
   const c = client;
   const d = (v?: Date | null) => (v ? v.toISOString().slice(0, 10) : "");
   return (
@@ -102,14 +102,12 @@ export function ClientForm({ action, client, operators, sources, error, submitLa
             <input type="checkbox" name="showNoteInCassa" value="true" defaultChecked={c?.showNoteInCassa} /> Mostra la
             nota in cassa e in agenda
           </label>
-          {isAdmin && (
-            <label className="mt-2 flex items-center gap-2 rounded-xl border border-danger/30 bg-danger/5 px-3 py-2 text-sm">
-              <input type="checkbox" name="blacklist" value="true" defaultChecked={c?.blacklist} />
-              <span>
-                <b className="text-danger">Blacklist</b> · solo tu la vedi: in agenda le sue prenotazioni diventano nere con la scritta rossa BLACKLIST
-              </span>
-            </label>
-          )}
+          <label className="mt-2 flex items-center gap-2 rounded-xl border border-danger/30 bg-danger/5 px-3 py-2 text-sm">
+            <input type="checkbox" name="blacklist" value="true" defaultChecked={c?.blacklist} />
+            <span>
+              <b className="text-danger">Blacklist</b> · in agenda, chat e ricerche la cliente compare in nero con la scritta rossa BLACKLIST
+            </span>
+          </label>
         </div>
       </section>
 

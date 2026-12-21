@@ -205,15 +205,63 @@ export function Cassa({
       <div className="mt-3 space-y-1 border-t border-ivory pt-3 text-sm">
         <Row label="Totale servizi" v={eur(lines.filter((l) => l.type === "SERVIZIO").reduce((a, l) => a + l.price, 0))} />
         <Row label="Totale prodotti" v={eur(lines.filter((l) => l.type === "PRODOTTO").reduce((a, l) => a + l.price, 0))} />
-        <div className="flex items-center justify-between">
+        {/* sconto: si può scrivere la percentuale, l'importo in euro o direttamente il totale finale; gli altri due si aggiornano da soli */}
+        <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1 text-grey">
-            <Percent size={12} /> Sconto sul totale (€)
+            <Percent size={12} /> Sconto
           </span>
-          <input type="number" step="0.5" min={0} className="input w-24 py-1 text-right" value={discount} onChange={(e) => { setDiscount(Math.max(0, Number(e.target.value))); setPayments([]); }} />
+          <span className="flex items-center gap-1.5">
+            <input
+              type="number"
+              step="1"
+              min={0}
+              max={100}
+              aria-label="Sconto in percentuale"
+              className="input w-20 py-1 text-right"
+              value={subtotal ? Math.round((discount / subtotal) * 1000) / 10 : 0}
+              onChange={(e) => {
+                const pct = Math.min(100, Math.max(0, Number(e.target.value) || 0));
+                setDiscount(r2((subtotal * pct) / 100));
+                setPayments([]);
+              }}
+            />
+            <span className="text-xs text-grey">%</span>
+            <input
+              type="number"
+              step="0.5"
+              min={0}
+              max={subtotal}
+              aria-label="Sconto in euro"
+              className="input w-24 py-1 text-right"
+              value={discount}
+              onChange={(e) => {
+                setDiscount(Math.min(subtotal, Math.max(0, Number(e.target.value) || 0)));
+                setPayments([]);
+              }}
+            />
+            <span className="text-xs text-grey">€</span>
+          </span>
         </div>
-        <div className="flex items-center justify-between text-lg font-semibold">
+        <div className="flex items-center justify-between gap-2 text-lg font-semibold">
           <span>Totale conto</span>
-          <span className="tabular-nums">{eur(total)}</span>
+          <span className="flex items-center gap-1.5">
+            <input
+              type="number"
+              step="0.5"
+              min={0}
+              max={subtotal}
+              aria-label="Totale conto (modificabile)"
+              title="Scrivi il totale finale: lo sconto si calcola da solo"
+              className="input w-28 py-1 text-right text-lg font-semibold tabular-nums"
+              value={total}
+              onChange={(e) => {
+                const t = Math.min(subtotal, Math.max(0, Number(e.target.value) || 0));
+                setDiscount(r2(subtotal - t));
+                setPayments([]);
+              }}
+            />
+            <span className="text-base">€</span>
+          </span>
         </div>
       </div>
 

@@ -5,7 +5,7 @@ import { prisma } from "./db";
  * OAuth 2.0: /api/google/connect avvia il flusso, /api/google/callback salva i token.
  * Variabili: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, APP_URL.
  */
-const SCOPE = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.readonly";
+const SCOPE = "https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.readonly https://www.googleapis.com/auth/userinfo.email";
 
 export function googleAuthUrl(state: string) {
   const p = new URLSearchParams({

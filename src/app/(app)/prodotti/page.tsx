@@ -2,7 +2,8 @@ import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
 import { eur, num } from "@/lib/money";
-import { saveProduct, moveStock } from "@/lib/actions/prodotti";
+import { saveProduct, moveStock, deleteProduct } from "@/lib/actions/prodotti";
+import { ConfirmButton } from "@/components/ui/ConfirmButton";
 import { Field } from "@/components/ClientForm";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
 export default async function ProdottiPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; cat?: string; forn?: string; edit?: string; nuovo?: string; sotto?: string; error?: string }>;
+  searchParams: Promise<{ q?: string; cat?: string; forn?: string; edit?: string; nuovo?: string; sotto?: string; error?: string; eliminato?: string }>;
 }) {
   const session = await requireSession();
   const sp = await searchParams;
@@ -129,6 +130,17 @@ export default async function ProdottiPage({
           </div>
         </form>
       )}
+      {editing && session.role === "ADMIN" && (
+        <form action={deleteProduct.bind(null, editing.id)} className="card flex flex-wrap items-center justify-between gap-3 border-danger/30 p-4">
+          <div>
+            <p className="font-medium text-danger">Elimina prodotto</p>
+            <p className="text-xs text-grey">Lo toglie definitivamente dal listino e dal magazzino. Le vendite già registrate restano nello storico.</p>
+          </div>
+          <ConfirmButton message={`Eliminare definitivamente "${editing.name}" dal listino? L'operazione non si può annullare.`} className="btn-outline border-danger text-danger hover:bg-danger/10">
+            Elimina prodotto
+          </ConfirmButton>
+        </form>
+      )}
 
       <form className="card flex flex-wrap gap-3 p-4">
         <input name="q" defaultValue={q} placeholder="Cerca prodotto, barcode o SKU" className="input flex-1" />
@@ -155,6 +167,7 @@ export default async function ProdottiPage({
       </form>
 
       <div className="card overflow-hidden">
+      {sp.eliminato && <p className="rounded-md bg-ok/10 px-3 py-2 text-sm text-ok">Prodotto eliminato dal listino.</p>}
         <table className="table">
           <thead>
             <tr>
@@ -194,9 +207,18 @@ export default async function ProdottiPage({
                   </form>
                 </td>
                 <td className="text-right">
-                  <Link href={`/prodotti?edit=${p.id}`} className="text-xs text-gold-dark hover:underline">
-                    Modifica
-                  </Link>
+                  <div className="flex items-center justify-end gap-3">
+                    <Link href={`/prodotti?edit=${p.id}`} className="text-xs text-gold-dark hover:underline">
+                      Modifica
+                    </Link>
+                    {session.role === "ADMIN" && (
+                      <form action={deleteProduct.bind(null, p.id)}>
+                        <ConfirmButton message={`Eliminare definitivamente "${p.name}" dal listino?`} className="text-xs text-danger hover:underline">
+                          Elimina
+                        </ConfirmButton>
+                      </form>
+                    )}
+                  </div>
                 </td>
               </tr>
             ))}

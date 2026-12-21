@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { Fragment, useEffect, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { addDays, format, parseISO, setHours, setMinutes, differenceInMinutes, isToday } from "date-fns";
 import { it } from "date-fns/locale";
@@ -50,6 +50,33 @@ function segmentsOf(a: { services: { name: string; duration: number; operatorMin
     off += s.duration;
     return seg;
   });
+}
+
+/** Card come WeGest: i servizi contigui (senza posa tra loro) stanno nella stessa card; dopo una posa il servizio seguente apre una nuova card. */
+function cardsOf(segs: ReturnType<typeof segmentsOf>) {
+  const cards: { offset: number; height: number; posa: number; segs: typeof segs }[] = [];
+  for (const x of segs) {
+    const last = cards[cards.length - 1];
+    if (last && last.posa === 0) {
+      last.height += x.work;
+      last.posa = x.posa;
+      last.segs.push(x);
+    } else cards.push({ offset: x.offset, height: x.work, posa: x.posa, segs: [x] });
+  }
+  return cards;
+}
+
+/** Righe di testo dentro una card: un servizio apre una nuova riga alla sua altezza solo se c'è spazio, altrimenti si accoda alla riga precedente. */
+function linesOf(card: ReturnType<typeof cardsOf>[number], pxPerMin: number) {
+  const lines: { top: number; names: string[] }[] = [];
+  for (const x of card.segs) {
+    const top = (x.offset - card.offset) * pxPerMin;
+    const last = lines[lines.length - 1];
+    const room = last ? top - last.top : Infinity;
+    if (!last || room >= (lines.length === 1 ? 28 : 14)) lines.push({ top, names: [x.name] });
+    else last.names.push(x.name);
+  }
+  return lines;
 }
 
 /** Corsie per appuntamenti che si accavallano nella stessa colonna (es. cliente in posa + altra cliente): affiancati invece che sovrapposti. */
@@ -291,52 +318,59 @@ export function AgendaBoard(props: {
                   const bg = a.blacklist ? "#000000" : done ? "#c8c8c8" : a.color ?? o.color ?? "#c9a75a";
                   const { lane, lanes: n } = lanes.get(a.id) ?? { lane: 0, lanes: 1 };
                   const segs = segmentsOf(a);
-                  const posaTot = segs.reduce((t, x) => t + x.posa, 0);
+                  const laneStyle = { left: `calc(${(lane / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 4px)` };
                   return (
                     <div
                       key={a.id}
                       draggable
                       onDragStart={() => setDragging(a.id)}
-                      onClick={(ev) => {
-                        ev.stopPropagation();
-                        setSelected(a);
-                      }}
-                      className="absolute cursor-pointer overflow-hidden rounded-md text-xs text-white shadow-sm transition hover:brightness-95"
-                      style={{ top, height: h - 2, background: bg, left: `calc(${(lane / n) * 100}% + 2px)`, width: `calc(${100 / n}% - 4px)` }}
+                      className="pointer-events-none absolute"
+                      style={{ top, height: h - 2, ...laneStyle }}
                       title={`${a.clientName}${a.isNew ? " (nuovo cliente)" : ""}${a.blacklist ? " · BLACKLIST" : ""} · ${segs.map((x) => `${x.name} ${x.duration}′${x.posa ? ` (posa ${x.posa}′)` : ""}`).join(", ")}`}
                     >
-                      {/* tempi di posa: operatore libero → tratteggio; un clic prenota un'altra cliente in quel momento */}
-                      {segs
-                        .filter((x) => x.posa > 0)
-                        .map((x, i) => {
-                          const posaStart = startMinutes + x.offset + x.work;
-                          return (
+                      {/* come WeGest: servizi contigui nella stessa card; dopo un tempo di posa (operatore libera, spazio vuoto) il servizio successivo riparte in una nuova card */}
+                      {cardsOf(segs).map((card, ci) => {
+                        const cardH = Math.max(12, card.height * pxPerMin - 2);
+                        return (
+                          <Fragment key={ci}>
                             <div
-                              key={i}
-                              className="agenda-posa absolute left-0 right-0 flex items-end justify-end pr-1 text-[9px] font-semibold uppercase tracking-wider text-black/60"
-                              style={{ top: (x.offset + x.work) * pxPerMin, height: x.posa * pxPerMin }}
-                              title={`Tempo di posa ${x.name} (${x.posa}′): ${o.name} è libera. Clicca per prenotare un'altra cliente.`}
+                              className="pointer-events-auto absolute left-0 right-0 cursor-pointer overflow-hidden rounded-md text-xs text-white shadow-sm transition hover:brightness-95"
+                              style={{ top: card.offset * pxPerMin, height: cardH, background: bg }}
                               onClick={(ev) => {
                                 ev.stopPropagation();
-                                onCellClick(o.id, posaStart);
+                                setSelected(a);
                               }}
                             >
-                              {x.posa * pxPerMin >= 14 && <span>posa {x.posa}′</span>}
+                              {linesOf(card, pxPerMin).map((ln, li) => (
+                                <div key={li} className={`absolute left-0 right-0 px-1.5 ${li === 0 ? "pt-0.5" : "border-t border-white/40"}`} style={{ top: ln.top }}>
+                                  {li === 0 && (
+                                    <p className="flex items-center gap-1 truncate text-[11px] font-semibold capitalize leading-[14px] drop-shadow">
+                                      {ci === 0 && a.isNew && <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-gold ring-2 ring-white/90" aria-label="Nuovo cliente" />}
+                                      <span className="truncate">{a.clientName}</span>
+                                      {ci === 0 && a.blacklist && <span className="ml-auto shrink-0 rounded bg-danger/20 px-1 text-[9px] font-black uppercase tracking-widest text-red-500">Blacklist</span>}
+                                    </p>
+                                  )}
+                                  <p className="truncate text-[10px] leading-[12px] opacity-90">{ln.names.join(", ")}</p>
+                                </div>
+                              ))}
+                              {ci === 0 && a.status === "IN_LAVORAZIONE" && <span className="absolute right-1 top-1 h-2 w-2 animate-pulse rounded-full bg-white" />}
                             </div>
-                          );
-                        })}
-                      <div className="relative px-2 py-1">
-                        <p className="flex items-center gap-1 truncate font-semibold capitalize drop-shadow">
-                          {a.isNew && <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-gold ring-2 ring-white/90" aria-label="Nuovo cliente" />}
-                          <span className="truncate">{a.clientName}</span>
-                          {a.blacklist && <span className="ml-auto shrink-0 rounded bg-danger/20 px-1 text-[9px] font-black uppercase tracking-widest text-red-500">Blacklist</span>}
-                        </p>
-                        <p className="truncate opacity-90">
-                          {a.services.map((x) => x.name).join(", ")}
-                          {posaTot > 0 && n === 1 && <span className="opacity-80"> · {differenceInMinutes(e, s)}′</span>}
-                        </p>
-                      </div>
-                      {a.status === "IN_LAVORAZIONE" && <span className="absolute right-1 top-1 h-2 w-2 animate-pulse rounded-full bg-white" />}
+                            {card.posa > 0 && (
+                              <div
+                                className="agenda-posa pointer-events-auto absolute left-0 right-0 flex items-start justify-end rounded-md pr-1 pt-0.5 text-[9px] font-semibold uppercase tracking-wider"
+                                style={{ top: (card.offset + card.height) * pxPerMin + 1, height: Math.max(0, card.posa * pxPerMin - 2), borderColor: bg, color: bg }}
+                                title={`Tempo di posa (${card.posa}′): ${o.name} è libera. Clicca per prenotare un'altra cliente.`}
+                                onClick={(ev) => {
+                                  ev.stopPropagation();
+                                  onCellClick(o.id, startMinutes + card.offset + card.height);
+                                }}
+                              >
+                                {card.posa * pxPerMin >= 16 && <span>posa {card.posa}′</span>}
+                              </div>
+                            )}
+                          </Fragment>
+                        );
+                      })}
                     </div>
                   );
                 });

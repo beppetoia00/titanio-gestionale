@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { runSeed } from "@/lib/seed";
-import { counts, importAgenda, importBase, importClienti, importProdotti, importVendite, lookups, type BaseFiles } from "@/lib/import/wegest";
+import { counts, fixAgendaTempi, importAgenda, importBase, importClienti, importProdotti, importVendite, lookups, type BaseFiles } from "@/lib/import/wegest";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -16,6 +16,7 @@ export const maxDuration = 60;
  *  { kind: "clienti", elenco: [...], dettagli: { [legacyId]: dettaglio } }
  *  { kind: "vendite", dettagli: { [legacyId]: dettaglio } }
  *  { kind: "agenda", giorni: { "YYYY-MM-DD": raw } }
+ *  { kind: "agenda-tempi", giorni: { "YYYY-MM-DD": raw } }   ← ricalcola lavoro/posa dei servizi già importati
  *  { kind: "counts" }
  * Idempotente: può essere rieseguito senza duplicare.
  */
@@ -46,6 +47,10 @@ export async function POST(req: Request) {
       case "agenda": {
         const L = await lookups(prisma);
         return NextResponse.json({ ok: true, stats: await importAgenda(prisma, L, body.giorni ?? {}), ms: Date.now() - t0 });
+      }
+      case "agenda-tempi": {
+        const L = await lookups(prisma);
+        return NextResponse.json({ ok: true, stats: await fixAgendaTempi(prisma, L, body.giorni ?? {}), ms: Date.now() - t0 });
       }
       case "counts":
         return NextResponse.json({ ok: true, counts: await counts(prisma), ms: Date.now() - t0 });

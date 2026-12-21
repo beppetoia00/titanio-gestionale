@@ -249,8 +249,11 @@ export async function syncAllToGoogle() {
   const appts = await prisma.appointment.findMany({
     where: { startAt: { gte: new Date() }, status: { notIn: ["ANNULLATO"] }, googleEventId: null },
     select: { id: true },
-    take: 200,
+    take: 60, // a blocchi: il bottone si può ripremere finché non restano appuntamenti da sincronizzare
   });
-  for (const a of appts) await syncAppointmentToGoogle(a.id);
+  for (const a of appts) {
+    await syncAppointmentToGoogle(a.id);
+    await new Promise((r) => setTimeout(r, 150)); // quota Google per minuto
+  }
   revalidatePath("/impostazioni/integrazioni");
 }

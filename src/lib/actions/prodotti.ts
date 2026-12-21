@@ -41,6 +41,18 @@ export async function saveProduct(id: string | null, formData: FormData) {
   redirect("/prodotti");
 }
 
+/** Elimina definitivamente un prodotto dal listino: via i movimenti di magazzino; le vendite passate restano in storico con il nome del prodotto. */
+export async function deleteProduct(id: string) {
+  await requireAdmin();
+  await prisma.$transaction([
+    prisma.saleItem.updateMany({ where: { productId: id }, data: { productId: null } }),
+    prisma.stockMovement.deleteMany({ where: { productId: id } }),
+    prisma.product.delete({ where: { id } }),
+  ]);
+  revalidatePath("/prodotti");
+  redirect("/prodotti?eliminato=1");
+}
+
 export async function moveStock(productId: string, formData: FormData) {
   await requireSession();
   const type = String(formData.get("type") ?? "CARICO") as StockMovementType;

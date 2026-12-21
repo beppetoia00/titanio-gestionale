@@ -430,7 +430,7 @@ export async function importAgenda(prisma: PrismaClient, L: Lookups, giorni: Rec
         status: a.status,
         notes: a.notes || null,
         color: a.color || null,
-        services: { create: a.services.map((s, i) => ({ name: s.name, durationMin: s.duration, serviceId: L.services.get(s.name.toLowerCase()) ?? null, sortOrder: i })) },
+        services: { create: a.services.map((s, i) => ({ name: s.name, durationMin: s.duration, operatorMin: s.operatorMin, serviceId: L.services.get(s.name.toLowerCase()) ?? null, sortOrder: i })) },
       },
     });
     bump(stats, "appuntamenti");
@@ -460,7 +460,7 @@ export type DecodedAppt = {
   status: "PRENOTATO" | "CONFERMATO" | "COMPLETATO" | "ANNULLATO" | "NON_PRESENTATO" | "IN_LAVORAZIONE";
   notes?: string;
   color?: string;
-  services: { name: string; duration: number }[];
+  services: { name: string; duration: number; operatorMin: number }[];
 };
 
 /**
@@ -493,17 +493,32 @@ export function decodeAgenda(raw: any, day: string, stats: Stats = {}): DecodedA
     const services: DecodedAppt["services"] = [];
     let end = new Date(start.getTime() + 15 * 60000);
     let operatorLegacyId: string | undefined;
+    // Ogni riga servizio di WeGest ha il proprio orario di inizio: T[3] = minuti operatore (altezza del blocco in agenda), T[4] = tempo cliente del servizio.
+    const rows: { name: string | null; start: number; work: number; client: number }[] = [];
     for (const s of a.S ?? []) {
       const I = String(s.I ?? "").split("|");
       const T = String(s.T ?? "").split("|");
       const rowStart = romeDate(y, mo - 1, d, hex(T[1]) || hh || 0, hex(T[2]) || 0);
-      const durC = hex(T[3]) || 30;
-      const durO = hex(T[4]) || durC;
-      const rowEnd = new Date(rowStart.getTime() + Math.max(durC, durO, 5) * 60000);
+      const work = hex(T[3]) || 30;
+      const client = hex(T[4]) || work;
+      const rowEnd = new Date(rowStart.getTime() + Math.max(client, work, 5) * 60000);
       if (rowEnd > end) end = rowEnd;
       if (!operatorLegacyId && I[2]) operatorLegacyId = String(hex(I[2]));
-      if (I[0] && SN["N" + I[0]]) services.push({ name: SN["N" + I[0]], duration: durC });
-      else if (!isPause) services.push({ name: "Servizio", duration: durC });
+      const name = I[0] && SN["N" + I[0]] ? SN["N" + I[0]] : isPause ? null : "Servizio";
+      rows.push({ name, start: rowStart.getTime(), work, client });
+    }
+    // Sequenza come in agenda: il servizio successivo parte al suo orario reale; il tempo fino a lì (oltre il lavoro) è la posa del precedente.
+    rows.sort((r1, r2) => r1.start - r2.start);
+    let cursor = start.getTime();
+    for (let i = 0; i < rows.length; i++) {
+      const r = rows[i];
+      const effStart = Math.max(cursor, r.start);
+      const workEnd = effStart + r.work * 60000;
+      const next = rows[i + 1];
+      const effEnd = next ? Math.max(workEnd, next.start) : effStart + Math.max(r.work, r.client) * 60000;
+      const duration = Math.max(5, Math.round((effEnd - effStart) / 60000));
+      if (r.name) services.push({ name: r.name, duration, operatorMin: Math.min(r.work, duration) });
+      cursor = effEnd;
     }
     let status: DecodedAppt["status"] = "PRENOTATO";
     if (St[0] === "s") status = "COMPLETATO";
@@ -525,6 +540,35 @@ export function decodeAgenda(raw: any, day: string, stats: Stats = {}): DecodedA
     bump(stats, isPause ? "pause" : "agenda_decodificati");
   }
   return out;
+}
+
+/** Ricalcola i tempi (lavoro + posa) dei servizi degli appuntamenti già importati, a partire dagli orari reali delle righe WeGest. Idempotente. */
+export async function fixAgendaTempi(prisma: PrismaClient, L: Lookups, giorni: Record<string, Json>, stats: Stats = {}) {
+  const days = Object.keys(giorni).sort();
+  const decoded = days.flatMap((day) => decodeAgenda(giorni[day], day, stats));
+  const existing = await prisma.appointment.findMany({
+    where: { legacyId: { in: decoded.map((a) => a.legacyId) } },
+    select: { id: true, legacyId: true, services: { select: { name: true, durationMin: true, operatorMin: true }, orderBy: { sortOrder: "asc" } } },
+  });
+  const byLegacy = new Map(existing.map((e) => [e.legacyId!, e]));
+  for (const a of decoded) {
+    const e = byLegacy.get(a.legacyId);
+    if (!e) continue;
+    const same = e.services.length === a.services.length && e.services.every((s, i) => s.name === a.services[i].name && s.durationMin === a.services[i].duration && s.operatorMin === a.services[i].operatorMin);
+    if (same) {
+      bump(stats, "invariati");
+      continue;
+    }
+    await prisma.$transaction([
+      prisma.appointmentService.deleteMany({ where: { appointmentId: e.id } }),
+      prisma.appointment.update({
+        where: { id: e.id },
+        data: { endAt: a.end, services: { create: a.services.map((s, i) => ({ name: s.name, durationMin: s.duration, operatorMin: s.operatorMin, serviceId: L.services.get(s.name.toLowerCase()) ?? null, sortOrder: i })) } },
+      }),
+    ]);
+    bump(stats, "aggiornati");
+  }
+  return stats;
 }
 
 /* ------------------------------------------------------------------ conteggi */

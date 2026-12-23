@@ -130,6 +130,24 @@ export async function addTechnicalNote(clientId: string, formData: FormData) {
   revalidatePath(`/clienti/${clientId}`);
 }
 
+export async function updateTechnicalNote(id: string, formData: FormData) {
+  await requireSession();
+  const text = String(formData.get("text") ?? "").trim();
+  const n = await prisma.technicalNote.findUnique({ where: { id } });
+  if (!n) return;
+  if (text) await prisma.technicalNote.update({ where: { id }, data: { text } });
+  revalidatePath(`/clienti/${n.clientId}`);
+  redirect(`/clienti/${n.clientId}?tab=note`);
+}
+
+export async function deleteTechnicalNote(id: string) {
+  await requireSession();
+  const n = await prisma.technicalNote.findUnique({ where: { id } });
+  if (!n) return;
+  await prisma.technicalNote.delete({ where: { id } });
+  revalidatePath(`/clienti/${n.clientId}`);
+}
+
 export async function movePoints(clientId: string, formData: FormData) {
   await requireSession();
   const points = Number(formData.get("points") ?? 0);

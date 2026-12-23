@@ -7,7 +7,7 @@ import { requireSession } from "@/lib/auth";
 import { contactsVisibleTo, eur, num, filterPayments, PAYMENT_LABEL, saleHiddenFor, appointmentsWhereFor } from "@/lib/money";
 import { waLink } from "@/lib/messaging/whatsapp";
 import { hideCashAppointments } from "@/lib/staff-visibility";
-import { addTechnicalNote, deleteClient, movePoints, moveCredit, toggleBlacklist } from "@/lib/actions/clienti";
+import { addTechnicalNote, updateTechnicalNote, deleteTechnicalNote, deleteClient, movePoints, moveCredit, toggleBlacklist } from "@/lib/actions/clienti";
 import { ConfirmButton } from "@/components/ui/ConfirmButton";
 
 export const dynamic = "force-dynamic";
@@ -28,12 +28,12 @@ export default async function SchedaCliente({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; nota?: string }>;
 }) {
   const session = await requireSession();
   const showContacts = contactsVisibleTo(session);
   const { id } = await params;
-  const { tab = "riepilogo" } = await searchParams;
+  const { tab = "riepilogo", nota } = await searchParams;
   const c = await prisma.client.findUnique({
     where: { id },
     include: {
@@ -228,11 +228,28 @@ export default async function SchedaCliente({
 
       {tab === "note" && (
         <div className="grid gap-5 lg:grid-cols-3">
-          <form action={addTechnicalNote.bind(null, c.id)} className="card space-y-3 p-5">
-            <h2 className="text-xl">Aggiungi nota tecnica</h2>
-            <textarea name="text" rows={6} required className="input" placeholder="Formula colore, ossigeno, tempi di posa, extension, note su cute e capelli…" />
-            <button className="btn-primary w-full">Salva nota</button>
-          </form>
+          {(() => {
+            const editingNote = nota ? c.techNotes.find((n) => n.id === nota) : undefined;
+            return editingNote ? (
+              <form key={editingNote.id} action={updateTechnicalNote.bind(null, editingNote.id)} className="card space-y-3 p-5 ring-1 ring-gold">
+                <h2 className="text-xl">Modifica nota tecnica</h2>
+                <p className="text-xs text-grey">del {format(editingNote.createdAt, "d MMMM yyyy", { locale: it })}</p>
+                <textarea name="text" rows={6} required className="input" defaultValue={editingNote.text} />
+                <div className="flex gap-2">
+                  <Link href={`/clienti/${c.id}?tab=note`} className="btn-ghost flex-1 text-center">
+                    Annulla
+                  </Link>
+                  <button className="btn-primary flex-1">Salva modifiche</button>
+                </div>
+              </form>
+            ) : (
+              <form action={addTechnicalNote.bind(null, c.id)} className="card space-y-3 p-5">
+                <h2 className="text-xl">Aggiungi nota tecnica</h2>
+                <textarea name="text" rows={6} required className="input" placeholder="Formula colore, ossigeno, tempi di posa, extension, note su cute e capelli…" />
+                <button className="btn-primary w-full">Salva nota</button>
+              </form>
+            );
+          })()}
           <div className="space-y-3 lg:col-span-2">
             {c.techNotes.length === 0 && <Empty>Non hai ancora inserito note tecniche.</Empty>}
             {c.techNotes.map((n) => (
@@ -241,7 +258,17 @@ export default async function SchedaCliente({
                   <span>
                     {format(n.createdAt, "d MMMM yyyy · HH:mm", { locale: it })} {n.operator && `· ${n.operator.name}`}
                   </span>
-                  {n.type && <span className="badge bg-ivory text-stone">{n.type.name}</span>}
+                  <span className="flex items-center gap-3">
+                    {n.type && <span className="badge bg-ivory text-stone">{n.type.name}</span>}
+                    <Link href={`/clienti/${c.id}?tab=note&nota=${n.id}`} className="text-gold-dark hover:underline">
+                      Modifica
+                    </Link>
+                    <form action={deleteTechnicalNote.bind(null, n.id)}>
+                      <ConfirmButton className="text-danger hover:underline" message="Eliminare questa nota tecnica?">
+                        Elimina
+                      </ConfirmButton>
+                    </form>
+                  </span>
                 </div>
                 <p className="whitespace-pre-wrap text-sm">{n.text}</p>
               </div>

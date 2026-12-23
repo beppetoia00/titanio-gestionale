@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { differenceInHours } from "date-fns";
-import { ArrowLeft, User } from "lucide-react";
+import { ArrowLeft, User, Phone } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/auth";
 import { maskPhone, parseChatKey } from "@/lib/messaging/chat";
@@ -56,6 +56,19 @@ export default async function Chat({ params }: { params: Promise<{ key: string }
           </p>
           <p className="truncate text-xs text-grey">{to ? maskPhone(to, session) : ""}{!to && "nessun numero in scheda"}</p>
         </div>
+        {to && (
+          <a
+            href={`https://wa.me/${to.replace(/\D/g, "")}`}
+            target="_blank"
+            rel="noopener"
+            className="btn-outline flex items-center gap-1.5 px-2.5 py-1.5 text-xs sm:px-3"
+            title="Chiamata WhatsApp: apre la chat della cliente nell'app WhatsApp del telefono, da lì tocca la cornetta"
+            aria-label="Chiamata WhatsApp"
+          >
+            <Phone size={16} />
+            <span className="hidden sm:inline">Chiama</span>
+          </a>
+        )}
         <VideoCallButton chatKey={key} disabled={!to} />
         {client && (
           <Link href={`/clienti/${client.id}`} className="btn-outline px-2.5 py-1.5 text-xs sm:px-3" title="Scheda cliente">

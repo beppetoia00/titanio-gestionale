@@ -64,7 +64,7 @@ export default async function Conversazioni({ searchParams }: { searchParams: Pr
                 </p>
                 {c.unread > 0 && <span className="shrink-0 rounded-full bg-wa px-2 py-0.5 text-xs font-semibold text-white">{c.unread}</span>}
               </div>
-              {session.role === "ADMIN" && <p className="text-xs text-grey/80">{c.phone}</p>}
+              <p className="text-xs text-grey/80">{c.phone}</p>
             </div>
           </Link>
         ))}

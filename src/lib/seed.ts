@@ -86,8 +86,8 @@ export async function runSeed(prisma: PrismaClient) {
     if (existing) {
       // Allinea il promemoria al template approvato su Twilio (solo se il testo non è stato personalizzato dal salone)
       if (t.key === "PROMEMORIA_APPUNTAMENTO" && existing.template) {
-        const vecchio = existing.template.body.includes("con {{operatore}} per {{servizi}}");
-        const data = { ...(vecchio ? { body: t.body } : {}), ...(existing.template.metaTemplateName ? {} : { metaTemplateName: TWILIO_PROMEMORIA_CONTENT_SID }) };
+        const vecchio = /\s*con \{\{operatore\}\}/.test(existing.template.body);
+        const data = { ...(vecchio ? { body: existing.template.body.replace(/\s*con \{\{operatore\}\}/g, "") } : {}), ...(existing.template.metaTemplateName ? {} : { metaTemplateName: TWILIO_PROMEMORIA_CONTENT_SID }) };
         if (Object.keys(data).length) await prisma.messageTemplate.update({ where: { id: existing.template.id }, data });
       }
       continue;

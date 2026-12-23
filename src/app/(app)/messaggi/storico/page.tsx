@@ -68,7 +68,7 @@ export default async function Messaggi({ searchParams }: { searchParams: Promise
         <form action={sendManualMessage} className="card space-y-3 p-5">
           <input type="hidden" name="clientId" value={client.id} />
           <h2 className="text-xl">
-            Messaggio a {client.firstName} {client.lastName} {session.role === "ADMIN" && <span className="text-sm text-grey">({client.mobilePrefix} {client.mobile})</span>}
+            Messaggio a {client.firstName} {client.lastName} <span className="text-sm text-grey">({client.mobilePrefix} {client.mobile})</span>
           </h2>
           <textarea name="body" rows={4} required className="input" placeholder="Ciao {{nome}}, ..." />
           <div className="flex justify-end gap-2">

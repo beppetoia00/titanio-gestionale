@@ -33,7 +33,8 @@ export const paymentVisibleTo = (session: Session | null, method: PaymentMethod)
  * Regola Titanio: i recapiti dei clienti (cellulare e telefono) sono visibili
  * solo all'admin. Lo staff può inserirli per un nuovo cliente ma non vederli né modificarli dopo.
  */
-export const contactsVisibleTo = (session: Session | null) => session?.role === "ADMIN";
+/** Numeri di telefono e WhatsApp: visibili a tutti gli utenti loggati (richiesta Titanio: anche lo staff). */
+export const contactsVisibleTo = (session: Session | null) => !!session;
 
 export const paymentsWhereFor = (session: Session | null) =>
   session?.role === "ADMIN" ? {} : { method: { not: "CONTANTI" as PaymentMethod } };

@@ -11,9 +11,8 @@ export function parseChatKey(key: string): { clientId?: string; phone?: string }
   return {};
 }
 
-/** Il dipendente non vede i numeri di telefono: mostra solo le ultime 4 cifre. */
-export const maskPhone = (phone: string, session: Session | null) =>
-  session?.role === "ADMIN" ? phone : phone.replace(/^(\+\d{2})\d+(\d{4})$/, "$1 ••• ••• $2");
+/** Numeri WhatsApp visibili a tutti gli utenti loggati (anche staff). */
+export const maskPhone = (phone: string, session: Session | null) => (session ? phone : phone.replace(/^(\+\d{2})\d+(\d{4})$/, "$1 ••• ••• $2"));
 
 /** Cerca la cliente a partire dal numero WhatsApp (confronto sul numero normalizzato). */
 export async function findClientByPhone(phone: string) {
@@ -63,7 +62,7 @@ export async function listConversations(session: Session | null, q?: string): Pr
     .sort((a, b) => b.last.createdAt.getTime() - a.last.createdAt.getTime());
   if (!q) return list;
   const needle = q.toLowerCase();
-  return list.filter((c) => c.name.toLowerCase().includes(needle) || (session?.role === "ADMIN" && c.phone.includes(needle)));
+  return list.filter((c) => c.name.toLowerCase().includes(needle) || (!!session && c.phone.includes(needle)));
 }
 
 export const unreadCount = () => prisma.messageLog.count({ where: { inbound: true, readAt: null } });

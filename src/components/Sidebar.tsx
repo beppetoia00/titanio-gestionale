@@ -3,6 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
+import { ClientSearch } from "@/components/ClientSearch";
 import {
   LayoutDashboard,
   Users,
@@ -40,6 +41,10 @@ export function Sidebar({ name, role, unread = 0, className = "", onNavigate }: 
       <div className="px-6 pb-4 pt-7">
         <Image src="/logo-titanio.svg" alt="Titanio" width={190} height={47} priority />
         <p className="mt-2 text-[10px] uppercase tracking-[0.3em] text-gold">Gestionale</p>
+      </div>
+      {/* ricerca cliente: solo qui, nel menu laterale, per staff e amministratore */}
+      <div className="px-3 pb-3" onClick={(e) => e.stopPropagation()}>
+        <ClientSearch variant="dark" />
       </div>
       <nav className="flex-1 space-y-1 overflow-y-auto px-3">
         {items

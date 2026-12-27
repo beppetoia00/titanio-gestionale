@@ -243,6 +243,20 @@ export async function saveGoogleCalendarId(formData: FormData) {
   revalidatePath("/impostazioni/integrazioni");
 }
 
+/** Svuota il calendario Google da tutti gli eventi creati dal gestionale (nessuna email inviata), poi scollega l'account. */
+export async function purgeGoogleCalendar() {
+  await requireAdmin();
+  const { purgeGoogleEvents } = await import("@/lib/google-calendar");
+  const r = await purgeGoogleEvents();
+  if (r.error) {
+    await prisma.googleCalendarConfig.update({ where: { id: "default" }, data: { lastError: `Pulizia calendario: ${r.error} (rimossi ${r.removed})` } });
+    revalidatePath("/impostazioni/integrazioni");
+    return;
+  }
+  await disconnectGoogle();
+  redirect(`/impostazioni/integrazioni?purged=${r.removed}`);
+}
+
 export async function syncAllToGoogle() {
   await requireAdmin();
   const { syncAppointmentToGoogle } = await import("@/lib/google-calendar");

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
-import { saveCrm, deleteCrm, testCrm, disconnectGoogle, saveGoogleCalendarId, syncAllToGoogle } from "@/lib/actions/impostazioni";
+import { ConfirmButton } from "@/components/ui/ConfirmButton";
+import { saveCrm, deleteCrm, testCrm, disconnectGoogle, saveGoogleCalendarId, syncAllToGoogle, purgeGoogleCalendar } from "@/lib/actions/impostazioni";
 import { Field } from "@/components/ClientForm";
 import type { CrmProvider } from "@/generated/prisma/client";
 
@@ -55,7 +56,7 @@ const EVENTS = [
   ["sale.completed", "Vendita completata"],
 ];
 
-export default async function Integrazioni({ searchParams }: { searchParams: Promise<{ crm?: string; nuovoCrm?: string; google?: string }> }) {
+export default async function Integrazioni({ searchParams }: { searchParams: Promise<{ crm?: string; nuovoCrm?: string; google?: string; purged?: string }> }) {
   const sp = await searchParams;
   const [crms, google, editCrm, queued, errors] = await Promise.all([
     prisma.crmIntegration.findMany({ include: { logs: { orderBy: { createdAt: "desc" }, take: 3 } }, orderBy: { name: "asc" } }),
@@ -112,6 +113,11 @@ export default async function Integrazioni({ searchParams }: { searchParams: Pro
             di Google Calendar (e l&apos;aggiornamento o l&apos;annullamento quando l&apos;appuntamento cambia).
           </p>
           {sp.google === "ok" && <p className="rounded-xl bg-ok/10 p-3 text-sm text-ok">Account Google collegato correttamente.</p>}
+          {sp.purged && (
+            <p className="rounded-xl bg-ok/10 p-3 text-sm text-ok">
+              Calendario svuotato: rimossi {sp.purged} eventi creati dal gestionale, senza inviare email. Account Google scollegato.
+            </p>
+          )}
           {sp.google && sp.google !== "ok" && <p className="rounded-xl bg-danger/10 p-3 text-sm text-danger">Errore collegamento: {sp.google}</p>}
           {google?.lastError && <p className="text-xs text-danger">Ultimo errore: {google.lastError}</p>}
           {google?.lastSyncAt && <p className="text-xs text-grey">Ultima sincronizzazione: {google.lastSyncAt.toLocaleString("it-IT")}</p>}
@@ -134,6 +140,11 @@ export default async function Integrazioni({ searchParams }: { searchParams: Pro
                 </form>
                 <form action={disconnectGoogle}>
                   <button className="btn-ghost text-danger">Scollega</button>
+                </form>
+                <form action={purgeGoogleCalendar}>
+                  <ConfirmButton className="btn-outline border-danger/40 text-danger" message="Rimuovere dal calendario Google tutti gli eventi creati dal gestionale (passati e futuri) e scollegare l'account? Non verrà inviata nessuna email alle clienti.">
+                    Svuota calendario e scollega
+                  </ConfirmButton>
                 </form>
               </>
             ) : (

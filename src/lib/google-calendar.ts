@@ -110,7 +110,8 @@ export async function syncAppointmentToGoogle(appointmentId: string) {
     extendedProperties: { private: { titanioId: a.id } },
     guestsCanInviteOthers: false,
     guestsCanSeeOtherGuests: false,
-    reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 24 * 60 }, { method: "email", minutes: 24 * 60 }] },
+    // solo popup: i promemoria via email di Google intasavano la casella del salone
+    reminders: { useDefault: false, overrides: [{ method: "popup", minutes: 24 * 60 }] },
     ...(invite ? { attendees: [{ email: clientEmail, displayName: who, responseStatus: "needsAction" }] } : {}),
   };
   const cal = encodeURIComponent(auth.cfg.calendarId);
@@ -169,6 +170,36 @@ export async function deleteGoogleEvent(appointmentId: string) {
     headers: { authorization: `Bearer ${auth.token}` },
   });
   await prisma.appointment.update({ where: { id: appointmentId }, data: { googleEventId: null } });
+}
+
+/**
+ * Rimuove dal calendario Google TUTTI gli eventi creati dal gestionale (riconosciuti dalla proprietà privata titanioId),
+ * senza mandare email a nessuno. Serve per svuotare il calendario dopo aver spento la sincronizzazione.
+ */
+export async function purgeGoogleEvents(): Promise<{ removed: number; error?: string }> {
+  const auth = await accessToken();
+  if (!auth) return { removed: 0, error: "Google Calendar non collegato" };
+  const cal = encodeURIComponent(auth.cfg.calendarId);
+  const headers = { authorization: `Bearer ${auth.token}` };
+  let removed = 0;
+  let pageToken: string | undefined;
+  do {
+    const qs = new URLSearchParams({ privateExtendedProperty: "titanioId=*", maxResults: "250", showDeleted: "false", singleEvents: "true" });
+    if (pageToken) qs.set("pageToken", pageToken);
+    const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${cal}/events?${qs}`, { headers });
+    const j = (await r.json()) as { items?: { id: string; status?: string }[]; nextPageToken?: string; error?: { message: string } };
+    if (!r.ok) return { removed, error: j.error?.message ?? `HTTP ${r.status}` };
+    for (const ev of j.items ?? []) {
+      if (ev.status === "cancelled") continue;
+      const d = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${cal}/events/${ev.id}?sendUpdates=none`, { method: "DELETE", headers });
+      if (d.ok || d.status === 404 || d.status === 410) removed++;
+      await new Promise((res) => setTimeout(res, 120)); // quota Google
+    }
+    pageToken = j.nextPageToken;
+  } while (pageToken);
+  await prisma.appointment.updateMany({ where: { googleEventId: { not: null } }, data: { googleEventId: null } });
+  await prisma.googleCalendarConfig.update({ where: { id: "default" }, data: { lastSyncAt: new Date(), lastError: null } });
+  return { removed };
 }
 
 const cap = (s: string) => s.replace(/\b\w/g, (m) => m.toUpperCase());

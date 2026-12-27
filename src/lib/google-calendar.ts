@@ -176,30 +176,30 @@ export async function deleteGoogleEvent(appointmentId: string) {
  * Rimuove dal calendario Google TUTTI gli eventi creati dal gestionale (riconosciuti dalla proprietà privata titanioId),
  * senza mandare email a nessuno. Serve per svuotare il calendario dopo aver spento la sincronizzazione.
  */
-export async function purgeGoogleEvents(): Promise<{ removed: number; error?: string }> {
+export async function purgeGoogleEvents(batch = 60): Promise<{ removed: number; remaining: number; error?: string }> {
   const auth = await accessToken();
-  if (!auth) return { removed: 0, error: "Google Calendar non collegato" };
+  if (!auth) return { removed: 0, remaining: 0, error: "Google Calendar non collegato" };
   const cal = encodeURIComponent(auth.cfg.calendarId);
   const headers = { authorization: `Bearer ${auth.token}` };
+  // un blocco per volta (il server ha un tempo massimo per richiesta): il bottone si ripreme finché non resta nulla
+  const qs = new URLSearchParams({ privateExtendedProperty: "titanioId=*", maxResults: String(batch + 1), showDeleted: "false", singleEvents: "true" });
+  const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${cal}/events?${qs}`, { headers });
+  const j = (await r.json()) as { items?: { id: string; status?: string }[]; nextPageToken?: string; error?: { message: string } };
+  if (!r.ok) return { removed: 0, remaining: 0, error: j.error?.message ?? `HTTP ${r.status}` };
+  const items = (j.items ?? []).filter((e) => e.status !== "cancelled");
   let removed = 0;
-  let pageToken: string | undefined;
-  do {
-    const qs = new URLSearchParams({ privateExtendedProperty: "titanioId=*", maxResults: "250", showDeleted: "false", singleEvents: "true" });
-    if (pageToken) qs.set("pageToken", pageToken);
-    const r = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${cal}/events?${qs}`, { headers });
-    const j = (await r.json()) as { items?: { id: string; status?: string }[]; nextPageToken?: string; error?: { message: string } };
-    if (!r.ok) return { removed, error: j.error?.message ?? `HTTP ${r.status}` };
-    for (const ev of j.items ?? []) {
-      if (ev.status === "cancelled") continue;
-      const d = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${cal}/events/${ev.id}?sendUpdates=none`, { method: "DELETE", headers });
-      if (d.ok || d.status === 404 || d.status === 410) removed++;
-      await new Promise((res) => setTimeout(res, 120)); // quota Google
-    }
-    pageToken = j.nextPageToken;
-  } while (pageToken);
-  await prisma.appointment.updateMany({ where: { googleEventId: { not: null } }, data: { googleEventId: null } });
+  for (const ev of items.slice(0, batch)) {
+    const d = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${cal}/events/${ev.id}?sendUpdates=none`, { method: "DELETE", headers });
+    if (d.ok || d.status === 404 || d.status === 410) removed++;
+    await new Promise((res) => setTimeout(res, 80)); // quota Google
+  }
+  const remaining = Math.max(0, items.length - batch) + (j.nextPageToken ? 1 : 0);
+  if (remaining === 0) {
+    // solo il riferimento all'evento Google: gli appuntamenti in agenda restano intatti
+    await prisma.appointment.updateMany({ where: { googleEventId: { not: null } }, data: { googleEventId: null } });
+  }
   await prisma.googleCalendarConfig.update({ where: { id: "default" }, data: { lastSyncAt: new Date(), lastError: null } });
-  return { removed };
+  return { removed, remaining };
 }
 
 const cap = (s: string) => s.replace(/\b\w/g, (m) => m.toUpperCase());

@@ -56,7 +56,9 @@ const EVENTS = [
   ["sale.completed", "Vendita completata"],
 ];
 
-export default async function Integrazioni({ searchParams }: { searchParams: Promise<{ crm?: string; nuovoCrm?: string; google?: string; purged?: string }> }) {
+export const maxDuration = 60; // la pulizia del calendario Google lavora a blocchi
+
+export default async function Integrazioni({ searchParams }: { searchParams: Promise<{ crm?: string; nuovoCrm?: string; google?: string; purged?: string; resta?: string }> }) {
   const sp = await searchParams;
   const [crms, google, editCrm, queued, errors] = await Promise.all([
     prisma.crmIntegration.findMany({ include: { logs: { orderBy: { createdAt: "desc" }, take: 3 } }, orderBy: { name: "asc" } }),
@@ -113,9 +115,14 @@ export default async function Integrazioni({ searchParams }: { searchParams: Pro
             di Google Calendar (e l&apos;aggiornamento o l&apos;annullamento quando l&apos;appuntamento cambia).
           </p>
           {sp.google === "ok" && <p className="rounded-xl bg-ok/10 p-3 text-sm text-ok">Account Google collegato correttamente.</p>}
-          {sp.purged && (
+          {sp.purged && !sp.resta && (
             <p className="rounded-xl bg-ok/10 p-3 text-sm text-ok">
               Calendario svuotato: rimossi {sp.purged} eventi creati dal gestionale, senza inviare email. Account Google scollegato.
+            </p>
+          )}
+          {sp.purged && sp.resta && (
+            <p className="rounded-xl bg-gold/10 p-3 text-sm text-stone">
+              Rimossi {sp.purged} eventi dal calendario Google. Ce ne sono ancora: premi di nuovo &quot;Svuota calendario e scollega&quot; finché non compare il messaggio verde.
             </p>
           )}
           {sp.google && sp.google !== "ok" && <p className="rounded-xl bg-danger/10 p-3 text-sm text-danger">Errore collegamento: {sp.google}</p>}

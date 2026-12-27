@@ -253,6 +253,10 @@ export async function purgeGoogleCalendar() {
     revalidatePath("/impostazioni/integrazioni");
     return;
   }
+  if (r.remaining > 0) {
+    revalidatePath("/impostazioni/integrazioni");
+    redirect(`/impostazioni/integrazioni?purged=${r.removed}&resta=1`);
+  }
   await disconnectGoogle();
   redirect(`/impostazioni/integrazioni?purged=${r.removed}`);
 }

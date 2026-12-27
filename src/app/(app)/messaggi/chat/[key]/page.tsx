@@ -40,7 +40,7 @@ export default async function Chat({ params }: { params: Promise<{ key: string }
   const title = client ? `${client.lastName} ${client.firstName}` : msgs.find((m) => m.fromName && m.inbound)?.fromName ?? "Numero non in anagrafica";
 
   return (
-    <div className="-m-3 flex h-[calc(100dvh-3.4rem)] flex-col sm:-m-4 sm:h-[calc(100dvh-3.9rem)] lg:-m-6 lg:h-[calc(100dvh-4.2rem)]">
+    <div className="-m-3 flex h-[calc(100dvh-3.4rem)] flex-col sm:-m-4 sm:h-[calc(100dvh-3.9rem)] lg:h-dvh">
       <AutoRefresh ms={8000} />
       <header className="flex items-center gap-2 border-b border-sand/60 bg-white px-3 py-2.5 sm:px-5">
         <Link href="/messaggi" className="btn-ghost -ml-2 px-2" aria-label="Torna alle conversazioni">

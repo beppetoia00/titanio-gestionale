@@ -1,0 +1,20 @@
+▲ Next.js 16.5.3 (Turbopack)
+- Local:         http://localhost:3005
+- Network:       http://192.0.2.2:3005
+- Environments: .env
+✓ Ready in 1101ms
+✓ Running next.config.ts took 2.6s
+
+ GET /login 200 in 519ms (next.js: 287ms, application-code: 232ms)
+ GET /login 200 in 43ms (next.js: 1.5ms, application-code: 42ms)
+[browser] Image with src "/logo-titanio.svg" was detected as the Largest Contentful Paint (LCP). Please add the `loading="eager"` property if this image is above the fold.
+Read more: https://nextjs.org/docs/app/api-reference/components/image#loading
+ GET / 200 in 351ms (next.js: 23ms, application-code: 328ms)
+ POST /login 200 in 2.0s (next.js: 2ms, application-code: 2.0s)
+  └─ ƒ <inline action>({}) in 660ms src/app/(auth)/login/page.tsx
+ GET /agenda?d=2026-12-22 200 in 299ms (next.js: 20ms, application-code: 278ms)
+ GET /login 200 in 36ms (next.js: 1.5ms, application-code: 35ms)
+ GET / 200 in 61ms (next.js: 1.0ms, application-code: 60ms)
+ POST /login 200 in 173ms (next.js: 0.9ms, application-code: 172ms)
+  └─ ƒ <inline action>({}) in 89ms src/app/(auth)/login/page.tsx
+ GET /agenda?d=2026-12-22 200 in 127ms (next.js: 1.3ms, application-code: 126ms)

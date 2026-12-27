@@ -467,7 +467,7 @@ export function AgendaBoard(props: {
   const nowMin = romeMinutes(new Date());
 
   return (
-    <div className="-m-3 flex h-[calc(100dvh-53px)] flex-col sm:-m-4 sm:h-[calc(100dvh-61px)] lg:-m-6">
+    <div className="-m-3 flex h-[calc(100dvh-53px)] flex-col sm:-m-4 sm:h-[calc(100dvh-61px)] lg:h-dvh">
       {/* nastro mesi / giorni */}
       <DateStrip day={day} openingHours={props.openingHours} onPick={go} dragging={!!drag} overDay={drag?.target && drag.target.op === undefined ? drag.target.day : null} />
       {/* barra date */}

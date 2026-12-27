@@ -16,6 +16,7 @@ import {
   Settings,
   LogOut,
   MessageCircle,
+  Plus,
 } from "lucide-react";
 
 const items = [
@@ -43,8 +44,11 @@ export function Sidebar({ name, role, unread = 0, className = "", onNavigate }: 
         <p className="mt-2 text-[10px] uppercase tracking-[0.3em] text-gold">Gestionale</p>
       </div>
       {/* ricerca cliente: solo qui, nel menu laterale, per staff e amministratore */}
-      <div className="px-3 pb-3" onClick={(e) => e.stopPropagation()}>
+      <div className="space-y-2 px-3 pb-3" onClick={(e) => e.stopPropagation()}>
         <ClientSearch variant="dark" />
+        <Link href="/clienti/nuovo" onClick={onNavigate} className="btn-gold flex w-full items-center justify-center gap-1.5 py-2 text-sm">
+          <Plus size={16} /> Nuovo cliente
+        </Link>
       </div>
       <nav className="flex-1 space-y-1 overflow-y-auto px-3">
         {items
